@@ -1,80 +1,34 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 
 import { EventForm } from '@/components/agenda/EventForm';
+import { EventLoadStatus } from '@/components/agenda/EventLoadStatus';
 import { colors, radius, spacing } from '@/components/theme';
 import type { EventDraft } from '@/core/agenda/eventDraft';
 import { draftFromEvent, draftToPatch, parseEventIdParam } from '@/core/agenda/eventDraft';
-import type { AgendaEvent, EventId } from '@/core/agenda/types';
+import type { EventId } from '@/core/agenda/types';
+import { useAgendaEvent } from '@/core/agenda/useAgendaEvent';
 import { useEventRepository } from '@/core/agenda/useEventRepository';
 
-type LoadState =
-  | { readonly status: 'loading' }
-  | { readonly status: 'missing' }
-  | { readonly status: 'error' }
-  | { readonly status: 'ready'; readonly event: AgendaEvent };
-
 /**
- * Editar evento: modal aberto ao tocar num cartão da Agenda. Módulo e tipo não mudam (spec do
+ * Editar evento: modal aberto pelo botão "Editar" do Modo Foco. Módulo e tipo não mudam (spec do
  * repositório); a exclusão é lógica (deleted_at) e pede confirmação.
  */
 export default function EditEventScreen() {
   const { id: idParam } = useLocalSearchParams<{ id: string }>();
   const id = parseEventIdParam(idParam);
   const events = useEventRepository();
-  const [state, setState] = useState<LoadState>(() =>
-    id === null ? { status: 'missing' } : { status: 'loading' },
-  );
-  const [attempt, setAttempt] = useState(0);
+  const { state, retry } = useAgendaEvent(id);
 
-  useEffect(() => {
-    if (id === null) return;
-    let active = true;
-    events.getById(id).then(
-      (event) => {
-        if (active) setState(event === null ? { status: 'missing' } : { status: 'ready', event });
-      },
-      () => {
-        if (active) setState({ status: 'error' });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [events, id, attempt]);
-
-  function retry() {
-    setState({ status: 'loading' });
-    setAttempt((value) => value + 1);
+  if (state.status !== 'ready') {
+    return <EventLoadStatus state={state} onRetry={retry} />;
   }
 
-  if (state.status !== 'ready' || id === null) {
-    return (
-      <>
-        <Stack.Screen options={{ title: 'Editar evento' }} />
-        <View style={styles.centered}>
-          {state.status === 'loading' ? (
-            <ActivityIndicator color={colors.textMuted} />
-          ) : state.status === 'error' ? (
-            <>
-              <Text style={styles.message}>Não foi possível abrir o evento.</Text>
-              <OutlineButton label="Tentar novamente" onPress={retry} />
-            </>
-          ) : (
-            <>
-              <Text style={styles.message}>Este evento não existe mais.</Text>
-              <OutlineButton label="Voltar" onPress={() => router.back()} />
-            </>
-          )}
-        </View>
-      </>
-    );
-  }
+  const { event } = state;
 
   async function update(draft: EventDraft) {
-    if (id === null) return;
-    const updated = await events.update(id, draftToPatch(draft));
+    const updated = await events.update(event.id, draftToPatch(draft));
     if (updated === null) {
       Alert.alert('Evento não encontrado', 'Ele foi excluído enquanto você editava.');
     }
@@ -83,12 +37,12 @@ export default function EditEventScreen() {
 
   return (
     <EventForm
-      key={state.event.id}
+      key={event.id}
       screenTitle="Editar evento"
-      initialDraft={draftFromEvent(state.event)}
-      moduleKind={state.event}
+      initialDraft={draftFromEvent(event)}
+      moduleKind={event}
       onSubmit={update}
-      footer={<DeleteButton id={id} title={state.event.title} />}
+      footer={<DeleteButton id={event.id} title={event.title} />}
     />
   );
 }
@@ -106,7 +60,8 @@ function DeleteButton({ id, title }: { readonly id: EventId; readonly title: str
     try {
       // false = já tinha sido excluído: o resultado para a pessoa é o mesmo.
       await events.softDelete(id);
-      router.back();
+      // Volta direto para a agenda: o Modo Foco embaixo mostraria um evento que não existe mais.
+      router.dismissTo('/');
     } catch {
       deletingRef.current = false;
       setDeleting(false);
@@ -134,49 +89,7 @@ function DeleteButton({ id, title }: { readonly id: EventId; readonly title: str
   );
 }
 
-function OutlineButton({
-  label,
-  onPress,
-}: {
-  readonly label: string;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.outlineButton, pressed && styles.pressed]}
-    >
-      <Text style={styles.outlineText}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.md,
-    padding: spacing.xl,
-    backgroundColor: colors.background,
-  },
-  message: {
-    fontSize: 15,
-    textAlign: 'center',
-    color: colors.textMuted,
-  },
-  outlineButton: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  outlineText: {
-    fontSize: 14,
-    color: colors.text,
-  },
   deleteButton: {
     marginTop: spacing.md,
     alignItems: 'center',

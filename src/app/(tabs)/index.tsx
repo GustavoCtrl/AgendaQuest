@@ -192,7 +192,7 @@ function ArrowButton({
 }
 
 function openEvent(id: EventId) {
-  router.push({ pathname: '/event/[id]/edit', params: { id } });
+  router.push({ pathname: '/event/[id]', params: { id } });
 }
 
 function entryKey(entry: DayEntry): string {

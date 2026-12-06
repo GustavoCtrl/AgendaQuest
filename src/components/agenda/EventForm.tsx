@@ -5,7 +5,6 @@ import { useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,9 +17,11 @@ import { changeDraftEnd, changeDraftStart, draftFieldsToValidate } from '@/core/
 import { validateEventFields } from '@/core/agenda/eventValidation';
 import type { ModuleKind } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
+import { moduleDefinition } from '@/core/modules/registry';
 
 import { DateTimeField } from '../form/DateTimeField';
-import { colors, MODULE_APPEARANCE, radius, spacing } from '../theme';
+import { HeaderTextButton } from '../HeaderTextButton';
+import { colors, radius, spacing } from '../theme';
 import { messagesByField } from '../validationMessages';
 
 interface EventFormProps {
@@ -61,7 +62,7 @@ export function EventForm({
 
   const issues = validateEventFields(draftFieldsToValidate(draft, moduleKind));
   const errors = attempted ? messagesByField(issues) : {};
-  const appearance = MODULE_APPEARANCE[moduleKind.moduleType];
+  const definition = moduleDefinition(moduleKind.moduleType);
 
   async function save() {
     if (savingRef.current) return;
@@ -91,16 +92,7 @@ export function EventForm({
         options={{
           title: screenTitle,
           headerRight: () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: saving }}
-              disabled={saving}
-              hitSlop={8}
-              onPress={save}
-              style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
-            >
-              <Text style={[styles.headerButtonText, saving && styles.disabledText]}>Salvar</Text>
-            </Pressable>
+            <HeaderTextButton label="Salvar" onPress={() => void save()} disabled={saving} />
           ),
         }}
       />
@@ -164,8 +156,8 @@ export function EventForm({
           </View>
 
           <View style={styles.moduleRow}>
-            <View style={[styles.moduleDot, { backgroundColor: appearance.accent }]} />
-            <Text style={styles.moduleText}>Módulo: {appearance.label}</Text>
+            <View style={[styles.moduleDot, { backgroundColor: definition.appearance.accent }]} />
+            <Text style={styles.moduleText}>Módulo: {definition.label}</Text>
           </View>
 
           {footer}
@@ -228,20 +220,5 @@ const styles = StyleSheet.create({
   moduleText: {
     fontSize: 13,
     color: colors.textMuted,
-  },
-  headerButton: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  headerButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  disabledText: {
-    color: colors.textMuted,
-  },
-  pressed: {
-    opacity: 0.6,
   },
 });

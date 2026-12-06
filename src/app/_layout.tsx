@@ -21,6 +21,7 @@ export default function RootLayout() {
               name="event/new"
               options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
             />
+            <Stack.Screen name="event/[id]" options={{ headerShown: true, title: 'Modo Foco' }} />
             <Stack.Screen
               name="event/[id]/edit"
               options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}

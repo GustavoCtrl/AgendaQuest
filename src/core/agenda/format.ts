@@ -1,5 +1,5 @@
 import type { EpochMs } from '../types/primitives';
-import { addDays, DAYS_PER_WEEK } from './calendar';
+import { addDays, DAYS_PER_WEEK, isSameDay, startOfDay } from './calendar';
 
 /**
  * Textos de data/hora em pt-BR, sempre 24 h (padrão brasileiro). Usa Intl (suportado pelo Hermes).
@@ -51,6 +51,28 @@ export function formatDayTitle(dayStart: EpochMs): string {
 /** "segunda-feira, 7 de dezembro" (leitores de tela e títulos longos) */
 export function formatDayLong(dayStart: EpochMs): string {
   return dayLongFormat.format(dayStart);
+}
+
+/** Data e horário de um evento em duas linhas (Modo Foco). */
+export interface EventSpanText {
+  readonly main: string;
+  readonly detail: string;
+}
+
+/**
+ * - mesmo dia: "segunda-feira, 7 de dezembro" / "09:00–10:30"
+ * - terminar à meia-noite seguinte conta como mesmo dia: "23:00–00:00"
+ * - atravessa dias: "seg., 7 de dez., 22:00" / "até ter., 8 de dez., 06:00"
+ */
+export function formatEventSpan(start: EpochMs, end: EpochMs): EventSpanText {
+  const endsAtNextMidnight = end === startOfDay(end) && isSameDay(start, (end - 1) as EpochMs);
+  if (isSameDay(start, end) || endsAtNextMidnight) {
+    return { main: formatDayLong(start), detail: formatTimeRange(start, end) };
+  }
+  return {
+    main: `${formatDayTitle(start)}, ${formatTime(start)}`,
+    detail: `até ${formatDayTitle(end)}, ${formatTime(end)}`,
+  };
 }
 
 /**

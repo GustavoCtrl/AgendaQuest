@@ -1,6 +1,7 @@
 import {
   formatDayLong,
   formatDayTitle,
+  formatEventSpan,
   formatTime,
   formatTimeRange,
   formatWeekRange,
@@ -33,5 +34,35 @@ describe('format (pt-BR, 24 h)', () => {
     ['anos diferentes', local(2026, 12, 28), '28 de dez. de 2026 – 3 de jan. de 2027'],
   ])('intervalo da semana: %s', (_label, weekStart, expected) => {
     expect(formatWeekRange(weekStart)).toBe(expected);
+  });
+
+  describe('formatEventSpan', () => {
+    it('mesmo dia: dia por extenso e intervalo de horas', () => {
+      expect(formatEventSpan(local(2026, 12, 7, 9), local(2026, 12, 7, 10, 30))).toEqual({
+        main: 'segunda-feira, 7 de dezembro',
+        detail: '09:00–10:30',
+      });
+    });
+
+    it('terminar à meia-noite seguinte conta como mesmo dia', () => {
+      expect(formatEventSpan(local(2026, 12, 7, 23), local(2026, 12, 8))).toEqual({
+        main: 'segunda-feira, 7 de dezembro',
+        detail: '23:00–00:00',
+      });
+    });
+
+    it('atravessa dias: início e fim com o dia de cada um', () => {
+      expect(formatEventSpan(local(2026, 12, 7, 22), local(2026, 12, 8, 6))).toEqual({
+        main: 'seg., 7 de dez., 22:00',
+        detail: 'até ter., 8 de dez., 06:00',
+      });
+    });
+
+    it('terminar à meia-noite de dois dias depois não conta como mesmo dia', () => {
+      expect(formatEventSpan(local(2026, 12, 7, 9), local(2026, 12, 9))).toEqual({
+        main: 'seg., 7 de dez., 09:00',
+        detail: 'até qua., 9 de dez., 00:00',
+      });
+    });
   });
 });

@@ -2,15 +2,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { DayEntry } from '@/core/agenda/calendar';
 import { formatTime, formatTimeRange } from '@/core/agenda/format';
-import type { EventStatus } from '@/core/agenda/types';
+import { moduleDefinition } from '@/core/modules/registry';
 
-import { colors, MODULE_APPEARANCE, radius, spacing } from '../theme';
-
-const STATUS_LABEL: Readonly<Partial<Record<EventStatus, string>>> = {
-  in_progress: 'Em andamento',
-  completed: 'Concluído',
-  skipped: 'Pulado',
-};
+import { colors, radius, spacing } from '../theme';
+import { EVENT_STATUS_LABEL } from './eventStatus';
 
 /** Horário como aparece no cartão, considerando eventos que atravessam dias. */
 export function entryTimeLabel(entry: DayEntry): string {
@@ -30,15 +25,17 @@ interface EventCardProps {
 /** Cartão minimalista: faixa e fundo pastel do módulo, horário, título e status. */
 export function EventCard({ entry, onPress }: EventCardProps) {
   const { event } = entry;
-  const appearance = MODULE_APPEARANCE[event.moduleType];
-  const status = STATUS_LABEL[event.status];
+  const definition = moduleDefinition(event.moduleType);
+  const { appearance } = definition;
+  // "Agendado" é o normal e não aparece no cartão.
+  const status = event.status === 'scheduled' ? null : EVENT_STATUS_LABEL[event.status];
   const time = entryTimeLabel(entry);
   const done = event.status === 'completed' || event.status === 'skipped';
 
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${event.title}, ${time}, ${appearance.label}${status ? `, ${status}` : ''}`}
+      accessibilityLabel={`${event.title}, ${time}, ${definition.label}${status ? `, ${status}` : ''}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [
@@ -54,7 +51,7 @@ export function EventCard({ entry, onPress }: EventCardProps) {
           {event.title}
         </Text>
         <View style={styles.meta}>
-          <Text style={styles.metaText}>{appearance.label}</Text>
+          <Text style={styles.metaText}>{definition.label}</Text>
           {status ? <Text style={styles.metaText}>· {status}</Text> : null}
         </View>
       </View>
