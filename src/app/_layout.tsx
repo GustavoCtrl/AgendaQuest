@@ -14,7 +14,16 @@ export default function RootLayout() {
         opening={<View style={styles.opening} />}
         renderFailure={(error, actions) => <DatabaseErrorScreen error={error} actions={actions} />}
       >
-        <Stack screenOptions={{ headerShown: false }} />
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen
+            name="event/new"
+            options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
+          />
+          <Stack.Screen
+            name="event/[id]/edit"
+            options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
+          />
+        </Stack>
       </DatabaseProvider>
       <StatusBar style="dark" />
     </>

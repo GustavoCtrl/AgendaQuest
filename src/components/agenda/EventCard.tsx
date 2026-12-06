@@ -1,0 +1,104 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import type { DayEntry } from '@/core/agenda/calendar';
+import { formatTime, formatTimeRange } from '@/core/agenda/format';
+import type { EventStatus } from '@/core/agenda/types';
+
+import { colors, MODULE_APPEARANCE, radius, spacing } from '../theme';
+
+const STATUS_LABEL: Readonly<Partial<Record<EventStatus, string>>> = {
+  in_progress: 'Em andamento',
+  completed: 'Concluído',
+  skipped: 'Pulado',
+};
+
+/** Horário como aparece no cartão, considerando eventos que atravessam dias. */
+export function entryTimeLabel(entry: DayEntry): string {
+  const { event, continuesFromPreviousDay, continuesToNextDay } = entry;
+  if (continuesFromPreviousDay && continuesToNextDay) return 'O dia todo (continua)';
+  if (continuesFromPreviousDay) return `Até ${formatTime(event.endAt)}`;
+  if (continuesToNextDay) return `${formatTime(event.startAt)} → continua`;
+  return formatTimeRange(event.startAt, event.endAt);
+}
+
+interface EventCardProps {
+  readonly entry: DayEntry;
+  /** Sem onPress o cartão é só leitura. */
+  readonly onPress?: () => void;
+}
+
+/** Cartão minimalista: faixa e fundo pastel do módulo, horário, título e status. */
+export function EventCard({ entry, onPress }: EventCardProps) {
+  const { event } = entry;
+  const appearance = MODULE_APPEARANCE[event.moduleType];
+  const status = STATUS_LABEL[event.status];
+  const time = entryTimeLabel(entry);
+  const done = event.status === 'completed' || event.status === 'skipped';
+
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${event.title}, ${time}, ${appearance.label}${status ? `, ${status}` : ''}`}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: appearance.background },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={[styles.accent, { backgroundColor: appearance.accent }]} />
+      <View style={styles.body}>
+        <Text style={styles.time}>{time}</Text>
+        <Text style={[styles.title, done && styles.titleDone]} numberOfLines={2}>
+          {event.title}
+        </Text>
+        <View style={styles.meta}>
+          <Text style={styles.metaText}>{appearance.label}</Text>
+          {status ? <Text style={styles.metaText}>· {status}</Text> : null}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  accent: {
+    width: 4,
+  },
+  body: {
+    flex: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    gap: 2,
+  },
+  time: {
+    fontSize: 13,
+    color: colors.textMuted,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  titleDone: {
+    textDecorationLine: 'line-through',
+    color: colors.textMuted,
+  },
+  meta: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  metaText: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+});
