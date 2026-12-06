@@ -1,9 +1,4 @@
-import {
-  DataIntegrityError,
-  DuplicateNameError,
-  isAppError,
-  ValidationError,
-} from '@/core/errors';
+import { DataIntegrityError, DuplicateNameError, isAppError, ValidationError } from '@/core/errors';
 
 describe('erros de domínio', () => {
   it('ValidationError lista os campos e regras', () => {

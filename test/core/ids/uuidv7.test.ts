@@ -1,11 +1,10 @@
-import { randomBytes as nodeRandomBytes } from 'node:crypto';
-
 import type { EventId } from '@/core/agenda/types';
 import type { RandomBytes } from '@/core/ids/uuidv7';
 import { createUuidV7Generator, isUuidV7, uuidV7Timestamp } from '@/core/ids/uuidv7';
 
 import { createManualClock } from '../../support/manualClock';
 import { openTestDatabase } from '../../support/nodeSqlite';
+import { nodeRandomBytes as nodeRandom } from '../../support/testIds';
 
 /** Sempre devolve os mesmos bytes e conta as chamadas. */
 function fixedRandom(bytes: readonly number[]): RandomBytes & { calls: number } {
@@ -18,8 +17,6 @@ function fixedRandom(bytes: readonly number[]): RandomBytes & { calls: number } 
   );
   return source;
 }
-
-const nodeRandom: RandomBytes = (length) => new Uint8Array(nodeRandomBytes(length));
 
 /** Bytes que reproduzem rand_a = 0xCC3 e rand_b = 0x18C4DC0C0C07398F do exemplo da RFC 9562. */
 const RFC_SEED = [0x0c, 0xc3, 0x18, 0xc4, 0xdc, 0x0c, 0x0c, 0x07, 0x39, 0x8f];
@@ -39,7 +36,10 @@ describe('UUIDv7', () => {
 
   it('no mesmo milissegundo soma 1 ao contador, sem sortear de novo', () => {
     const random = fixedRandom(RFC_SEED);
-    const ids = createUuidV7Generator({ clock: createManualClock(RFC_TIMESTAMP), randomBytes: random });
+    const ids = createUuidV7Generator({
+      clock: createManualClock(RFC_TIMESTAMP),
+      randomBytes: random,
+    });
     expect([ids.newId(), ids.newId(), ids.newId()]).toEqual([
       '017f22e2-79b0-7cc3-98c4-dc0c0c07398f',
       '017f22e2-79b0-7cc3-98c4-dc0c0c073990',
@@ -71,7 +71,10 @@ describe('UUIDv7', () => {
 
   it('contador esgotado: avança 1 ms e sorteia de novo', () => {
     const random = fixedRandom(new Array<number>(10).fill(0xff));
-    const ids = createUuidV7Generator({ clock: createManualClock(RFC_TIMESTAMP), randomBytes: random });
+    const ids = createUuidV7Generator({
+      clock: createManualClock(RFC_TIMESTAMP),
+      randomBytes: random,
+    });
     const first = ids.newId();
     expect(first).toBe('017f22e2-79b0-7fff-bfff-ffffffffffff');
     const second = ids.newId();
@@ -107,7 +110,8 @@ describe('UUIDv7', () => {
       }
       await db.exec('CREATE TABLE t (id TEXT PRIMARY KEY NOT NULL)');
       // Insere em ordem embaralhada para o teste não passar por acaso.
-      for (const id of [...generated].reverse()) await db.run('INSERT INTO t (id) VALUES (?)', [id]);
+      for (const id of [...generated].reverse())
+        await db.run('INSERT INTO t (id) VALUES (?)', [id]);
       const rows = await db.getAll<{ id: string }>('SELECT id FROM t ORDER BY id');
       expect(rows.map((row) => row.id)).toEqual(generated);
     } finally {

@@ -312,7 +312,7 @@ describe('createDatabaseSession', () => {
   });
 
   it('startFresh após KEY_MISSING: arquivo vai para quarentena e um banco novo é criado', async () => {
-    const { platform, secrets, randomBytes, deps } = createHarness();
+    const { secrets, randomBytes, deps } = createHarness();
     await openAndClose(deps);
     const oldKey = storedKey(secrets);
     secrets.values.clear();
