@@ -32,7 +32,7 @@ export function openTestDatabase(options: OpenTestDatabaseOptions = {}): TestDat
   const raw = new DatabaseSync(options.path ?? ':memory:');
   for (const pragma of CONNECTION_PRAGMAS) raw.exec(pragma);
   return {
-    db: createSqlDatabase(nodeConnection(raw)),
+    db: createSqlDatabase(nodeSqliteExecutor(raw)),
     close: () => raw.close(),
   };
 }
@@ -64,7 +64,7 @@ function firstRow(statement: StatementSync, params: SqlParams | undefined) {
 }
 
 /** Primitivas cruas de uma conexão. Fila e transações ficam em createSqlDatabase. */
-function nodeConnection(raw: DatabaseSync): SqlExecutor {
+export function nodeSqliteExecutor(raw: DatabaseSync): SqlExecutor {
   return {
     async exec(sql: string): Promise<void> {
       raw.exec(sql);
