@@ -47,6 +47,12 @@ describe('settingsRepository', () => {
     });
   });
 
+  it('bloqueio do app começa desligado e pode ser ligado', async () => {
+    expect(await settings.get('security.appLock')).toBe(false);
+    await settings.set('security.appLock', true);
+    expect(await settings.get('security.appLock')).toBe(true);
+  });
+
   it('aceita null onde o tipo permite', async () => {
     await settings.set('health.proteinGoalG', 140);
     await settings.set('health.proteinGoalG', null);
@@ -60,6 +66,8 @@ describe('settingsRepository', () => {
     ['health.sleepGoalHours', 25],
     ['health.proteinGoalG', -1],
     ['health.proteinGoalG', 1.5],
+    ['security.appLock', 1],
+    ['security.appLock', 'true'],
   ])('recusa %s = %p sem gravar', async (key, value) => {
     await expect(settings.set(key, value as never)).rejects.toMatchObject({
       code: 'validation',

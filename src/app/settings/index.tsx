@@ -1,12 +1,15 @@
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { authFailureMessage, NO_DEVICE_LOCK_MESSAGE } from '@/components/security/appLockMessages';
+import { useAppLock } from '@/components/security/AppLockProvider';
 import { colors, radius, spacing } from '@/components/theme';
 import type { WeekStart } from '@/core/agenda/calendar';
 import { useDatabase } from '@/core/database/DatabaseProvider';
 import type { DiagnosticCheck } from '@/core/database/diagnostics';
 import { runDiagnostics } from '@/core/database/diagnostics';
+import type { ToggleResult } from '@/core/security/appLock';
 import { useAppSetting } from '@/core/settings/useAppSetting';
 
 const WEEK_START_OPTIONS: readonly { readonly value: WeekStart; readonly label: string }[] = [
@@ -53,10 +56,70 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        <SecuritySection />
+
         {__DEV__ ? <DiagnosticsSection /> : null}
       </ScrollView>
     </>
   );
+}
+
+/**
+ * Bloqueio com biometria ou PIN do aparelho. O interruptor só muda depois da autenticação: ligar
+ * prova que dá para desbloquear; desligar impede que alguém com o app aberto tire a trava.
+ */
+function SecuritySection() {
+  const appLock = useAppLock();
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+
+  async function toggle(next: boolean) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = next ? await appLock.enable() : await appLock.disable();
+      showToggleProblem(result);
+    } catch {
+      Alert.alert('Não foi possível salvar', 'Tente novamente.');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Segurança</Text>
+      <View style={styles.card}>
+        <View style={styles.switchRow}>
+          <View style={styles.switchText}>
+            <Text style={styles.label}>Bloquear com biometria ou PIN</Text>
+            <Text style={styles.detail}>
+              Pede a digital, o rosto ou o PIN do aparelho ao abrir o app.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="Bloquear com biometria ou PIN"
+            value={appLock.enabled === true}
+            disabled={appLock.enabled === null || busy}
+            onValueChange={(next) => void toggle(next)}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={colors.background}
+          />
+        </View>
+      </View>
+    </>
+  );
+}
+
+function showToggleProblem(result: ToggleResult) {
+  if (result.kind === 'no_device_lock') {
+    Alert.alert('Sem bloqueio de tela', NO_DEVICE_LOCK_MESSAGE);
+  } else if (result.kind === 'failed') {
+    const message = authFailureMessage(result.reason);
+    if (message !== null) Alert.alert('Não foi possível confirmar', message);
+  }
 }
 
 /** Só em desenvolvimento: confirma no aparelho o que os testes em Node não conseguem. */
@@ -159,6 +222,15 @@ const styles = StyleSheet.create({
   segmentTextSelected: {
     color: colors.onPrimary,
     fontWeight: '600',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  switchText: {
+    flex: 1,
+    gap: 2,
   },
   check: {
     flexDirection: 'row',

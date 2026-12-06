@@ -14,6 +14,7 @@ const VALIDATORS: { readonly [K in AppSettingKey]: (value: unknown) => value is 
     typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 24,
   'health.proteinGoalG': (value): value is number | null =>
     value === null || (Number.isInteger(value) && (value as number) >= 0),
+  'security.appLock': (value): value is boolean => typeof value === 'boolean',
 };
 
 export interface SettingsRepository {

@@ -9,6 +9,11 @@ export interface AppSettings {
   readonly 'health.sleepGoalHours': number;
   /** null = meta proteica não configurada (check-in usa só "meta atingida"). */
   readonly 'health.proteinGoalG': number | null;
+  /**
+   * Bloqueio do app com biometria ou PIN do APARELHO (não há PIN próprio do app). Só uma trava de
+   * interface: não muda a chave do banco. Ligar/desligar exige autenticação (core/security/appLock).
+   */
+  readonly 'security.appLock': boolean;
 }
 
 export type AppSettingKey = keyof AppSettings;
@@ -18,4 +23,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   'agenda.weekStartsOn': 0,
   'health.sleepGoalHours': 8,
   'health.proteinGoalG': null,
+  'security.appLock': false,
 };
