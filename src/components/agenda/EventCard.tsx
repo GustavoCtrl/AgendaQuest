@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { DayEntry } from '@/core/agenda/calendar';
 import { formatTime, formatTimeRange } from '@/core/agenda/format';
-import { moduleDefinition } from '@/core/modules/registry';
+import { moduleDefinition, moduleKindLabel } from '@/core/modules/registry';
 
 import { colors, radius, spacing } from '../theme';
 import { EVENT_STATUS_LABEL } from './eventStatus';
@@ -25,8 +25,8 @@ interface EventCardProps {
 /** Cartão minimalista: faixa e fundo pastel do módulo, horário, título e status. */
 export function EventCard({ entry, onPress }: EventCardProps) {
   const { event } = entry;
-  const definition = moduleDefinition(event.moduleType);
-  const { appearance } = definition;
+  const { appearance } = moduleDefinition(event.moduleType);
+  const moduleLabel = moduleKindLabel(event);
   // "Agendado" é o normal e não aparece no cartão.
   const status = event.status === 'scheduled' ? null : EVENT_STATUS_LABEL[event.status];
   const time = entryTimeLabel(entry);
@@ -35,7 +35,7 @@ export function EventCard({ entry, onPress }: EventCardProps) {
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${event.title}, ${time}, ${definition.label}${status ? `, ${status}` : ''}`}
+      accessibilityLabel={`${event.title}, ${time}, ${moduleLabel}${status ? `, ${status}` : ''}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [
@@ -51,7 +51,7 @@ export function EventCard({ entry, onPress }: EventCardProps) {
           {event.title}
         </Text>
         <View style={styles.meta}>
-          <Text style={styles.metaText}>{definition.label}</Text>
+          <Text style={styles.metaText}>{moduleLabel}</Text>
           {status ? <Text style={styles.metaText}>· {status}</Text> : null}
         </View>
       </View>

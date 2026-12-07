@@ -1,6 +1,7 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet } from 'react-native';
 
 import { EventLoadStatus } from '@/components/agenda/EventLoadStatus';
 import { EventSummary } from '@/components/agenda/EventSummary';
@@ -19,6 +20,7 @@ export default function EventFocusScreen() {
   const { id: idParam } = useLocalSearchParams<{ id: string }>();
   const id = parseEventIdParam(idParam);
   const { state, reload, retry, replace } = useAgendaEvent(id);
+  const headerHeight = useHeaderHeight();
 
   // Ao voltar da edição (ou de outra tela), mostra o evento como está agora no banco.
   useFocusEffect(
@@ -44,10 +46,21 @@ export default function EventFocusScreen() {
           headerRight: () => <HeaderTextButton label="Editar" onPress={() => openEdit(event.id)} />,
         }}
       />
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        <EventSummary event={event} />
-        <ModuleFocusPanel event={event} onEventChange={replace} />
-      </ScrollView>
+      {/* Os painéis têm campos (séries do treino): o teclado não pode cobrir o que se digita. */}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
+      >
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
+          <EventSummary event={event} />
+          <ModuleFocusPanel event={event} onEventChange={replace} />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </>
   );
 }
@@ -57,6 +70,9 @@ function openEdit(id: EventId) {
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,

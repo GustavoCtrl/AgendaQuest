@@ -6,11 +6,12 @@ import type { EventDraft } from '@/core/agenda/eventDraft';
 import { createInitialDraft, draftToNewEvent, parseDayParam } from '@/core/agenda/eventDraft';
 import type { ModuleKind } from '@/core/agenda/types';
 import { useEventRepository } from '@/core/agenda/useEventRepository';
+import { NEW_EVENT_TYPES } from '@/core/modules/registry';
 
-/** No Passo 5 a criação é só do módulo Geral (Saúde e Estudo nos passos 7 e 8). */
-const GENERAL: ModuleKind = { moduleType: 'general', kind: 'generic' };
-
-/** Novo evento: modal aberto pelo + da Agenda, já no dia exibido. */
+/**
+ * Novo evento: modal aberto pelo + da Agenda, já no dia exibido. O tipo (Geral, Treino) é escolhido
+ * aqui e não muda depois.
+ */
 export default function NewEventScreen() {
   const { day } = useLocalSearchParams<{ day?: string }>();
   const events = useEventRepository();
@@ -18,9 +19,10 @@ export default function NewEventScreen() {
     const now = Date.now();
     return createInitialDraft(parseDayParam(day, now), now);
   });
+  const [moduleKind, setModuleKind] = useState<ModuleKind>(NEW_EVENT_TYPES[0].moduleKind);
 
   async function create(draft: EventDraft) {
-    await events.create(draftToNewEvent(draft));
+    await events.create(draftToNewEvent(draft, moduleKind));
     router.back();
   }
 
@@ -28,9 +30,10 @@ export default function NewEventScreen() {
     <EventForm
       screenTitle="Novo evento"
       initialDraft={initialDraft}
-      moduleKind={GENERAL}
+      moduleKind={moduleKind}
       onSubmit={create}
       autoFocusTitle
+      typeChoices={{ options: NEW_EVENT_TYPES, onChange: setModuleKind }}
     />
   );
 }

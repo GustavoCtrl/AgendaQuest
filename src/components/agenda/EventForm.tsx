@@ -17,10 +17,12 @@ import { changeDraftEnd, changeDraftStart, draftFieldsToValidate } from '@/core/
 import { validateEventFields } from '@/core/agenda/eventValidation';
 import type { ModuleKind } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
-import { moduleDefinition } from '@/core/modules/registry';
+import type { NewEventType } from '@/core/modules/registry';
+import { moduleDefinition, titlePlaceholder } from '@/core/modules/registry';
 
 import { DateTimeField } from '../form/DateTimeField';
 import { HeaderTextButton } from '../HeaderTextButton';
+import { SegmentedControl } from '../SegmentedControl';
 import { colors, radius, spacing } from '../theme';
 import { messagesByField } from '../validationMessages';
 
@@ -39,6 +41,14 @@ interface EventFormProps {
   readonly autoFocusTitle?: boolean;
   /** Conteúdo extra no fim do formulário (ex.: botão de excluir na edição). */
   readonly footer?: ReactNode;
+  /**
+   * Tipos que a pessoa pode escolher (só na criação). Sem isso o tipo é fixo e aparece como
+   * "Módulo: …" no fim do formulário.
+   */
+  readonly typeChoices?: {
+    readonly options: readonly NewEventType[];
+    readonly onChange: (moduleKind: NewEventType['moduleKind']) => void;
+  };
 }
 
 /**
@@ -52,6 +62,7 @@ export function EventForm({
   onSubmit,
   autoFocusTitle = false,
   footer,
+  typeChoices,
 }: EventFormProps) {
   const headerHeight = useHeaderHeight();
   const [draft, setDraft] = useState(initialDraft);
@@ -106,12 +117,20 @@ export function EventForm({
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
+          {typeChoices !== undefined ? (
+            <TypeChooser
+              options={typeChoices.options}
+              selected={moduleKind}
+              onChange={typeChoices.onChange}
+            />
+          ) : null}
+
           <View style={styles.field}>
             <Text style={styles.label}>Título</Text>
             <TextInput
               value={draft.title}
               onChangeText={(title) => setDraft((current) => ({ ...current, title }))}
-              placeholder="Ex.: Consulta, reunião, pagar conta"
+              placeholder={titlePlaceholder(moduleKind)}
               placeholderTextColor={colors.textMuted}
               autoFocus={autoFocusTitle}
               autoCapitalize="sentences"
@@ -155,15 +174,49 @@ export function EventForm({
             />
           </View>
 
-          <View style={styles.moduleRow}>
-            <View style={[styles.moduleDot, { backgroundColor: definition.appearance.accent }]} />
-            <Text style={styles.moduleText}>Módulo: {definition.label}</Text>
-          </View>
+          {typeChoices === undefined ? (
+            <View style={styles.moduleRow}>
+              <View style={[styles.moduleDot, { backgroundColor: definition.appearance.accent }]} />
+              <Text style={styles.moduleText}>Módulo: {definition.label}</Text>
+            </View>
+          ) : null}
 
           {footer}
         </ScrollView>
       </KeyboardAvoidingView>
     </>
+  );
+}
+
+/** "Tipo: Geral | Treino" no topo de "Novo evento". */
+function TypeChooser({
+  options,
+  selected,
+  onChange,
+}: {
+  readonly options: readonly NewEventType[];
+  readonly selected: ModuleKind;
+  readonly onChange: (moduleKind: ModuleKind) => void;
+}) {
+  const current = options.find(
+    (option) =>
+      option.moduleKind.moduleType === selected.moduleType &&
+      option.moduleKind.kind === selected.kind,
+  );
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>Tipo</Text>
+      <SegmentedControl
+        role="radio"
+        accessibilityLabel="Tipo do evento"
+        options={options.map((option) => ({ value: option.id, label: option.label }))}
+        value={current?.id ?? ''}
+        onChange={(id) => {
+          const choice = options.find((option) => option.id === id);
+          if (choice !== undefined) onChange(choice.moduleKind);
+        }}
+      />
+    </View>
   );
 }
 

@@ -12,6 +12,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EventCard } from '@/components/agenda/EventCard';
+import type { SegmentedOption } from '@/components/SegmentedControl';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { colors, radius, spacing } from '@/components/theme';
 import type { AgendaDay, DayEntry, WeekStart } from '@/core/agenda/calendar';
 import {
@@ -32,7 +34,7 @@ import type { EpochMs } from '@/core/types/primitives';
 
 type ViewMode = 'day' | 'week';
 
-const MODES: readonly { readonly value: ViewMode; readonly label: string }[] = [
+const MODES: readonly SegmentedOption<ViewMode>[] = [
   { value: 'day', label: 'Dia' },
   { value: 'week', label: 'Semana' },
 ];
@@ -103,24 +105,7 @@ export default function AgendaScreen() {
           ) : null}
         </View>
         <View style={styles.controls}>
-          <View style={styles.segmented} accessibilityRole="tablist">
-            {MODES.map((option) => {
-              const selected = option.value === mode;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  onPress={() => setMode(option.value)}
-                  style={[styles.segment, selected && styles.segmentSelected]}
-                >
-                  <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
-                    {option.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SegmentedControl options={MODES} value={mode} onChange={setMode} />
           <View style={styles.arrows}>
             <ArrowButton
               label={mode === 'day' ? 'Dia anterior' : 'Semana anterior'}
@@ -296,30 +281,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  segmented: {
-    flexDirection: 'row',
-    padding: 2,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surface,
-  },
-  segment: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radius.sm - 2,
-  },
-  segmentSelected: {
-    backgroundColor: colors.background,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  segmentText: {
-    fontSize: 14,
-    color: colors.textMuted,
-  },
-  segmentTextSelected: {
-    color: colors.text,
-    fontWeight: '600',
   },
   arrows: {
     flexDirection: 'row',

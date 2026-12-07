@@ -77,11 +77,10 @@ export function draftFieldsToValidate(
   };
 }
 
-/** No Passo 5 a criação é só do módulo Geral (Saúde e Estudo ganham formulários nos passos 7 e 8). */
-export function draftToNewEvent(draft: EventDraft): NewEventInput {
+/** Evento novo com o módulo e o tipo escolhidos no formulário. */
+export function draftToNewEvent(draft: EventDraft, moduleKind: ModuleKind): NewEventInput {
   return {
-    moduleType: 'general',
-    kind: 'generic',
+    ...moduleKind,
     title: draft.title,
     notes: draft.notes,
     startAt: draft.startAt,

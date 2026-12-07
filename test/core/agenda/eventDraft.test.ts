@@ -13,12 +13,13 @@ import {
 import type { EventRepository } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
 import { validateEventFields } from '@/core/agenda/eventValidation';
-import type { AgendaEvent } from '@/core/agenda/types';
+import type { AgendaEvent, ModuleKind } from '@/core/agenda/types';
 
 import type { RepositoryHarness } from '../../support/repositoryHarness';
 import { createRepositoryHarness } from '../../support/repositoryHarness';
 
 const HOUR = 3_600_000;
+const GENERAL: ModuleKind = { moduleType: 'general', kind: 'generic' };
 
 /** Instante local (mês 1–12, como se lê). */
 function local(year: number, month: number, day: number, hour = 0, minute = 0): number {
@@ -85,7 +86,7 @@ describe('changeDraftStart / changeDraftEnd', () => {
     const next = changeDraftEnd(draft, local(2026, 12, 6, 8));
     expect(next.startAt).toBe(draft.startAt);
     expect(next.endAt).toBe(local(2026, 12, 6, 8));
-    expect(validateEventFields(draftToNewEvent(next))).toContainEqual({
+    expect(validateEventFields(draftToNewEvent(next, GENERAL))).toContainEqual({
       field: 'endAt',
       rule: 'after_start',
     });
@@ -99,12 +100,15 @@ describe('changeDraftStart / changeDraftEnd', () => {
 
 describe('draftToNewEvent', () => {
   it('cria evento do módulo Geral, tipo genérico', () => {
-    const input = draftToNewEvent({
-      title: 'Pagar conta',
-      notes: 'Boleto da luz',
-      startAt: local(2026, 12, 6, 9),
-      endAt: local(2026, 12, 6, 9) + HOUR,
-    });
+    const input = draftToNewEvent(
+      {
+        title: 'Pagar conta',
+        notes: 'Boleto da luz',
+        startAt: local(2026, 12, 6, 9),
+        endAt: local(2026, 12, 6, 9) + HOUR,
+      },
+      GENERAL,
+    );
     expect(input).toEqual({
       moduleType: 'general',
       kind: 'generic',
@@ -118,9 +122,23 @@ describe('draftToNewEvent', () => {
 
   it('rascunho inicial sem título não passa na validação', () => {
     const draft = createInitialDraft(local(2026, 12, 6), local(2026, 12, 6, 14));
-    expect(validateEventFields(draftToNewEvent(draft))).toEqual([
+    expect(validateEventFields(draftToNewEvent(draft, GENERAL))).toEqual([
       { field: 'title', rule: 'required' },
     ]);
+  });
+
+  it('usa o módulo e o tipo escolhidos (Treino)', () => {
+    const input = draftToNewEvent(
+      {
+        title: 'Treino A',
+        notes: '',
+        startAt: local(2026, 12, 6, 7),
+        endAt: local(2026, 12, 6, 8),
+      },
+      { moduleType: 'health', kind: 'workout' },
+    );
+    expect(input).toMatchObject({ moduleType: 'health', kind: 'workout', title: 'Treino A' });
+    expect(validateEventFields(input)).toEqual([]);
   });
 });
 

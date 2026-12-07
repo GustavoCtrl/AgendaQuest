@@ -1,6 +1,13 @@
 import type { ModuleType } from '@/core/agenda/types';
-import { MODULE_EVENT_KINDS } from '@/core/agenda/types';
-import { MODULE_LIST, MODULES, moduleDefinition, moduleKindLabel } from '@/core/modules/registry';
+import { MODULE_EVENT_KINDS, parseModuleKind } from '@/core/agenda/types';
+import {
+  MODULE_LIST,
+  MODULES,
+  moduleDefinition,
+  moduleKindLabel,
+  NEW_EVENT_TYPES,
+  titlePlaceholder,
+} from '@/core/modules/registry';
 
 const MODULE_TYPES = Object.keys(MODULE_EVENT_KINDS) as ModuleType[];
 const HEX_COLOR = /^#[0-9A-F]{6}$/;
@@ -46,5 +53,31 @@ describe('moduleKindLabel', () => {
   it('módulo com vários tipos mostra módulo e tipo', () => {
     expect(moduleKindLabel({ moduleType: 'study', kind: 'review' })).toBe('Estudo · Revisão');
     expect(moduleKindLabel({ moduleType: 'health', kind: 'workout' })).toBe('Saúde · Treino');
+  });
+});
+
+describe('NEW_EVENT_TYPES', () => {
+  it('Geral é o primeiro (padrão) e Treino vem depois', () => {
+    expect(NEW_EVENT_TYPES.map((type) => [type.id, type.label])).toEqual([
+      ['general', 'Geral'],
+      ['workout', 'Treino'],
+    ]);
+  });
+
+  it('cada opção é um par módulo/tipo válido, com id único', () => {
+    for (const { moduleKind } of NEW_EVENT_TYPES) {
+      expect(parseModuleKind(moduleKind.moduleType, moduleKind.kind)).toEqual(moduleKind);
+    }
+    const ids = NEW_EVENT_TYPES.map((type) => type.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('exemplo de título conforme o tipo; tipo sem exemplo usa o do Geral', () => {
+    expect(titlePlaceholder({ moduleType: 'health', kind: 'workout' })).toBe(
+      'Ex.: Treino A — peito e tríceps',
+    );
+    expect(titlePlaceholder({ moduleType: 'study', kind: 'review' })).toBe(
+      titlePlaceholder({ moduleType: 'general', kind: 'generic' }),
+    );
   });
 });

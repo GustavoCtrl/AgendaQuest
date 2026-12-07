@@ -52,3 +52,39 @@ export function moduleKindLabel({ moduleType, kind }: ModuleKind): string {
   const kinds: Readonly<Record<string, string>> = definition.kindLabels;
   return `${definition.label} · ${kinds[kind]}`;
 }
+
+/** Um tipo de evento oferecido em "Novo evento". */
+export interface NewEventType {
+  /** Chave estável da opção na tela. */
+  readonly id: string;
+  readonly label: string;
+  readonly moduleKind: ModuleKind;
+  readonly titlePlaceholder: string;
+}
+
+/**
+ * Tipos que "Novo evento" oferece, na ordem dos botões (o primeiro é o padrão). Estudo entra no
+ * Passo 8; medidas corporais ganham um passo próprio depois da recorrência.
+ */
+export const NEW_EVENT_TYPES: readonly [NewEventType, ...NewEventType[]] = [
+  {
+    id: 'general',
+    label: 'Geral',
+    moduleKind: { moduleType: 'general', kind: 'generic' },
+    titlePlaceholder: 'Ex.: Consulta, reunião, pagar conta',
+  },
+  {
+    id: 'workout',
+    label: 'Treino',
+    moduleKind: { moduleType: 'health', kind: 'workout' },
+    titlePlaceholder: 'Ex.: Treino A — peito e tríceps',
+  },
+];
+
+/** Exemplo no campo de título, conforme o tipo do evento (tipos sem exemplo usam o do Geral). */
+export function titlePlaceholder({ moduleType, kind }: ModuleKind): string {
+  const match = NEW_EVENT_TYPES.find(
+    (type) => type.moduleKind.moduleType === moduleType && type.moduleKind.kind === kind,
+  );
+  return (match ?? NEW_EVENT_TYPES[0]).titlePlaceholder;
+}
