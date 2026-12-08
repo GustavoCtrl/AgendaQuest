@@ -44,7 +44,10 @@ export interface HealthDailyLog extends Timestamps {
   readonly dietNote: string | null;
 }
 
-/** Medidas corporais (spec 4.1); unidade no sufixo. Lista extensível: o banco não restringe `metric`. */
+/**
+ * Medidas corporais (spec 4.1), na ordem da tela; unidade no sufixo. Um valor por medida (mesmo
+ * lado do corpo sempre). Lista extensível: o banco não restringe `metric`.
+ */
 export const BODY_METRICS = [
   'weight_kg',
   'chest_cm',
@@ -52,6 +55,7 @@ export const BODY_METRICS = [
   'hip_cm',
   'biceps_cm',
   'thigh_cm',
+  'calf_cm',
 ] as const;
 export type BodyMetric = (typeof BODY_METRICS)[number];
 

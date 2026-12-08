@@ -18,13 +18,18 @@ interface StatusActionsProps {
   readonly event: AgendaEvent;
   /** Evento como ficou no banco (null = não existe mais). */
   readonly onEventChange: (event: AgendaEvent | null) => void;
+  /**
+   * Antes de gravar a ação (ex.: salvar o que ainda está sendo digitado). false = não grava (quem
+   * recusou já avisou a pessoa).
+   */
+  readonly onBeforeAction?: (action: StatusAction) => Promise<boolean>;
 }
 
 /**
  * Concluir e Pular enquanto o evento está aberto; Reabrir depois (desfaz). Usado pelos painéis do
- * Modo Foco (Geral, Treino). Concluir ainda não dá XP: o personagem é da Fase 2.
+ * Modo Foco (Geral, Treino, Medidas). Concluir ainda não dá XP: o personagem é da Fase 2.
  */
-export function StatusActions({ event, onEventChange }: StatusActionsProps) {
+export function StatusActions({ event, onEventChange, onBeforeAction }: StatusActionsProps) {
   const events = useEventRepository();
   const [busy, setBusy] = useState(false);
   /** Trava imediata contra toque duplo (o estado só muda no próximo render). */
@@ -36,6 +41,7 @@ export function StatusActions({ event, onEventChange }: StatusActionsProps) {
     busyRef.current = true;
     setBusy(true);
     try {
+      if (onBeforeAction !== undefined && !(await onBeforeAction(action))) return;
       onEventChange(await events.setStatus(event.id, STATUS_ACTION_TARGET[action]));
     } catch {
       Alert.alert('Não foi possível salvar', 'A situação do evento não mudou. Tente novamente.');

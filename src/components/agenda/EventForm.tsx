@@ -19,7 +19,11 @@ import { recurrenceIssues } from '@/core/agenda/recurrence';
 import type { ModuleKind } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
 import type { NewEventType } from '@/core/modules/registry';
-import { moduleDefinition, titlePlaceholder } from '@/core/modules/registry';
+import {
+  moduleDefinition,
+  recurrenceForTypeChange,
+  titlePlaceholder,
+} from '@/core/modules/registry';
 import type { ModuleEventForm } from '@/core/modules/types';
 
 import { DateTimeField } from '../form/DateTimeField';
@@ -157,7 +161,17 @@ export function EventForm({
             <TypeChooser
               options={typeChoices.options}
               selected={moduleKind}
-              onChange={typeChoices.onChange}
+              onChange={(choice) => {
+                // Medidas já vêm com "Mensal" marcado (editável); sair delas tira a sugestão.
+                const from = findType(typeChoices.options, moduleKind);
+                setDraft((current) => ({
+                  ...current,
+                  recurrence: allowRecurrence
+                    ? recurrenceForTypeChange(from, choice, current.recurrence, current.startAt)
+                    : current.recurrence,
+                }));
+                typeChoices.onChange(choice.moduleKind);
+              }}
             />
           ) : null}
 
@@ -243,13 +257,9 @@ function TypeChooser({
 }: {
   readonly options: readonly NewEventType[];
   readonly selected: ModuleKind;
-  readonly onChange: (moduleKind: ModuleKind) => void;
+  readonly onChange: (choice: NewEventType) => void;
 }) {
-  const current = options.find(
-    (option) =>
-      option.moduleKind.moduleType === selected.moduleType &&
-      option.moduleKind.kind === selected.kind,
-  );
+  const current = findType(options, selected);
   return (
     <View style={styles.field}>
       <Text style={styles.label}>Tipo</Text>
@@ -260,10 +270,19 @@ function TypeChooser({
         value={current?.id ?? ''}
         onChange={(id) => {
           const choice = options.find((option) => option.id === id);
-          if (choice !== undefined) onChange(choice.moduleKind);
+          if (choice !== undefined) onChange(choice);
         }}
       />
     </View>
+  );
+}
+
+function findType(
+  options: readonly NewEventType[],
+  { moduleType, kind }: ModuleKind,
+): NewEventType | undefined {
+  return options.find(
+    (option) => option.moduleKind.moduleType === moduleType && option.moduleKind.kind === kind,
   );
 }
 

@@ -6,6 +6,10 @@ import type { ModuleEventForm } from '@/core/modules/types';
 
 import { useStudyBlockForm } from './study/useStudyBlockForm';
 
+function isBodyCheck({ moduleType, kind }: ModuleKind): boolean {
+  return moduleType === 'health' && kind === 'body_check';
+}
+
 function isStudyBlock({ moduleType, kind }: ModuleKind): boolean {
   return moduleType === 'study' && kind === 'study_block';
 }
@@ -34,7 +38,8 @@ export function useModuleEventForm(
     section: null,
     valid: true,
     changed: false,
-    titleFallback: null,
+    // Medidas: o título pode ficar vazio.
+    titleFallback: isBodyCheck(moduleKind) ? 'Medidas corporais' : null,
     // Com repetição: cria a série e as repetições; devolve a primeira.
     create: (draft) =>
       draft.recurrence === null

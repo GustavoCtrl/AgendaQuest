@@ -1,3 +1,4 @@
+import { defaultRule, withMonthInterval } from '@/core/agenda/recurrence';
 import type { ModuleType } from '@/core/agenda/types';
 import { MODULE_EVENT_KINDS, parseModuleKind } from '@/core/agenda/types';
 import {
@@ -6,6 +7,7 @@ import {
   moduleDefinition,
   moduleKindLabel,
   NEW_EVENT_TYPES,
+  recurrenceForTypeChange,
   titlePlaceholder,
 } from '@/core/modules/registry';
 
@@ -57,11 +59,12 @@ describe('moduleKindLabel', () => {
 });
 
 describe('NEW_EVENT_TYPES', () => {
-  it('Geral é o primeiro (padrão); depois Treino e Estudo', () => {
+  it('Geral é o primeiro (padrão); depois Treino, Estudo e Medidas', () => {
     expect(NEW_EVENT_TYPES.map((type) => [type.id, type.label])).toEqual([
       ['general', 'Geral'],
       ['workout', 'Treino'],
       ['study', 'Estudo'],
+      ['body_check', 'Medidas'],
     ]);
   });
 
@@ -83,5 +86,36 @@ describe('NEW_EVENT_TYPES', () => {
     expect(titlePlaceholder({ moduleType: 'study', kind: 'review' })).toBe(
       titlePlaceholder({ moduleType: 'general', kind: 'generic' }),
     );
+  });
+});
+
+describe('recurrenceForTypeChange', () => {
+  const START = new Date(2026, 11, 8, 9).getTime();
+  const type = (id: string) => NEW_EVENT_TYPES.find((option) => option.id === id)!;
+  const monthly = defaultRule('monthly', START);
+  const weekly = defaultRule('weekly', START);
+
+  it('Medidas marca Mensal quando nada foi escolhido', () => {
+    expect(recurrenceForTypeChange(type('general'), type('body_check'), null, START)).toEqual(
+      monthly,
+    );
+  });
+
+  it('repetição escolhida pela pessoa fica', () => {
+    expect(recurrenceForTypeChange(type('general'), type('body_check'), weekly, START)).toBe(
+      weekly,
+    );
+    const quarterly = withMonthInterval(monthly, 3);
+    expect(recurrenceForTypeChange(type('body_check'), type('general'), quarterly, START)).toBe(
+      quarterly,
+    );
+  });
+
+  it('sair de Medidas com a sugestão intacta tira a repetição', () => {
+    expect(recurrenceForTypeChange(type('body_check'), type('workout'), monthly, START)).toBeNull();
+  });
+
+  it('tipos sem sugestão não mexem', () => {
+    expect(recurrenceForTypeChange(type('general'), type('study'), null, START)).toBeNull();
   });
 });

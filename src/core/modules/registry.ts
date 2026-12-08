@@ -1,4 +1,7 @@
+import type { RecurrenceRule } from '../agenda/recurrence';
+import { defaultRule, sameRule } from '../agenda/recurrence';
 import type { ModuleKind, ModuleType } from '../agenda/types';
+import type { EpochMs } from '../types/primitives';
 import { MODULE_EVENT_KINDS } from '../agenda/types';
 import type { AnyModuleDefinition, ModuleDefinition } from './types';
 
@@ -60,11 +63,13 @@ export interface NewEventType {
   readonly label: string;
   readonly moduleKind: ModuleKind;
   readonly titlePlaceholder: string;
+  /** Repetição já marcada ao escolher o tipo (editável). Ex.: medidas, todo mês. */
+  readonly suggestedRecurrence?: RecurrenceRule['frequency'];
 }
 
 /**
  * Tipos que "Novo evento" oferece, na ordem dos botões (o primeiro é o padrão). Revisão e prática
- * mista vêm com a repetição espaçada (Fase 2); medidas corporais, depois da recorrência.
+ * mista vêm com a repetição espaçada (Fase 2).
  */
 export const NEW_EVENT_TYPES: readonly [NewEventType, ...NewEventType[]] = [
   {
@@ -85,7 +90,38 @@ export const NEW_EVENT_TYPES: readonly [NewEventType, ...NewEventType[]] = [
     moduleKind: { moduleType: 'study', kind: 'study_block' },
     titlePlaceholder: 'Ex.: Cálculo — derivadas',
   },
+  {
+    id: 'body_check',
+    label: 'Medidas',
+    moduleKind: { moduleType: 'health', kind: 'body_check' },
+    titlePlaceholder: 'Ex.: Medidas do mês',
+    suggestedRecurrence: 'monthly',
+  },
 ];
+
+/**
+ * Repetição ao trocar o tipo na criação: o tipo novo com sugestão a marca se nada foi escolhido; ao
+ * sair de um tipo com sugestão, ela some se ainda estiver como veio. Escolha da pessoa fica.
+ */
+export function recurrenceForTypeChange(
+  from: NewEventType | undefined,
+  to: NewEventType,
+  current: RecurrenceRule | null,
+  startAt: EpochMs,
+): RecurrenceRule | null {
+  let rule = current;
+  if (
+    from?.suggestedRecurrence !== undefined &&
+    rule !== null &&
+    sameRule(rule, defaultRule(from.suggestedRecurrence, startAt))
+  ) {
+    rule = null;
+  }
+  if (to.suggestedRecurrence !== undefined && rule === null) {
+    rule = defaultRule(to.suggestedRecurrence, startAt);
+  }
+  return rule;
+}
 
 /** Exemplo no campo de título, conforme o tipo do evento (tipos sem exemplo usam o do Geral). */
 export function titlePlaceholder({ moduleType, kind }: ModuleKind): string {

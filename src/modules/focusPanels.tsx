@@ -4,16 +4,17 @@ import type { ModuleType } from '@/core/agenda/types';
 import type { FocusPanelProps } from '@/core/modules/types';
 
 import { GeneralFocusPanel } from './general/GeneralFocusPanel';
+import { BodyCheckFocusPanel } from './health/BodyCheckFocusPanel';
 import { WorkoutFocusPanel } from './health/WorkoutFocusPanel';
 import { StudyFocusPanel } from './study/StudyFocusPanel';
 import { UpcomingToolsPanel } from './UpcomingToolsPanel';
 
-/** Saúde: treino já tem painel; acompanhamento corporal ganha o seu num passo próprio. */
+/** Saúde: treino e medidas corporais. */
 function HealthFocusPanel(props: FocusPanelProps) {
   return props.event.kind === 'workout' ? (
     <WorkoutFocusPanel {...props} />
   ) : (
-    <UpcomingToolsPanel {...props} />
+    <BodyCheckFocusPanel {...props} />
   );
 }
 
