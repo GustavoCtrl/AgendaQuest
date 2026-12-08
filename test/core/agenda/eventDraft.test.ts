@@ -9,6 +9,7 @@ import {
   draftToPatch,
   parseDayParam,
   parseEventIdParam,
+  sameEventFields,
 } from '@/core/agenda/eventDraft';
 import type { EventRepository } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
@@ -207,6 +208,20 @@ describe('edição: draftFromEvent / draftToPatch', () => {
       endAt: local(2026, 12, 8, 15),
       recurrence: null,
     });
+  });
+
+  it('repetição: abre com a regra a partir dela', () => {
+    const rule = { frequency: 'daily', weekdays: [], end: { kind: 'never' } } as const;
+    expect(draftFromEvent(saved, rule).recurrence).toBe(rule);
+  });
+
+  it('sameEventFields ignora espaços nas pontas e compara horários', () => {
+    const draft = draftFromEvent(saved);
+    expect(sameEventFields(draft, { ...draft, title: ' Dentista ', notes: 'Levar exames ' })).toBe(
+      true,
+    );
+    expect(sameEventFields(draft, { ...draft, title: 'Dentista 2' })).toBe(false);
+    expect(sameEventFields(draft, { ...draft, endAt: draft.endAt + 1 })).toBe(false);
   });
 
   it('evento sem notas vira campo vazio', async () => {

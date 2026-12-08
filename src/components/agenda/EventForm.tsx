@@ -36,10 +36,11 @@ interface EventFormProps {
   /** Módulo e tipo do evento: definem a validação e o rótulo do módulo (não mudam aqui). */
   readonly moduleKind: ModuleKind;
   /**
-   * Grava o rascunho já validado. Quem chama decide para onde navegar. Se lançar, o formulário
-   * avisa e libera o botão de novo.
+   * Grava o rascunho já validado. Quem chama decide para onde navegar. 'cancelled' = a pessoa
+   * desistiu (ex.: cancelou a pergunta "Só este / Este e os próximos"): o formulário continua
+   * aberto e o botão volta. Se lançar, o formulário avisa e libera o botão de novo.
    */
-  readonly onSubmit: (draft: EventDraft) => Promise<void>;
+  readonly onSubmit: (draft: EventDraft) => Promise<'saved' | 'cancelled'>;
   /** Abrir o título com o teclado (criação) ou não (edição, para ver o evento primeiro). */
   readonly autoFocusTitle?: boolean;
   /** Conteúdo extra no fim do formulário (ex.: botão de excluir na edição). */
@@ -54,7 +55,7 @@ interface EventFormProps {
   };
   /** Campos e regras do módulo (src/modules/eventForms): seção extra no topo e título padrão. */
   readonly moduleForm?: Pick<ModuleEventForm, 'section' | 'valid' | 'titleFallback'>;
-  /** Mostra "Repetir" (só na criação, nos tipos que já aceitam repetição). */
+  /** Mostra "Repetir" (criação nos tipos que aceitam repetição; edição de uma repetição). */
   readonly allowRecurrence?: boolean;
 }
 
@@ -114,7 +115,10 @@ export function EventForm({
     savingRef.current = true;
     setSaving(true);
     try {
-      await onSubmit(finalDraft);
+      if ((await onSubmit(finalDraft)) === 'cancelled') {
+        savingRef.current = false;
+        setSaving(false);
+      }
     } catch (error) {
       savingRef.current = false;
       setSaving(false);

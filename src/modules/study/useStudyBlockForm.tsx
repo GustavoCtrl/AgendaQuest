@@ -85,6 +85,7 @@ export function useStudyBlockForm(editing: AgendaEvent | null): ModuleEventForm 
     valid: target.topic !== null,
     titleFallback: studyBlockTitle(target),
     create: (draft) => blocks.create(draftToNewEvent(draft, STUDY_BLOCK), topicIdOrThrow()),
-    update: (eventId, draft) => blocks.update(eventId, draftToPatch(draft), topicIdOrThrow()),
+    // Blocos de estudo ainda não se repetem (parte 9c): o escopo não se aplica.
+    update: (event, draft) => blocks.update(event.id, draftToPatch(draft), topicIdOrThrow()),
   };
 }

@@ -1,6 +1,7 @@
 import { addDays, startOfDay } from '@/core/agenda/calendar';
 import type { RecurrenceEnd, RecurrenceRule, Weekday } from '@/core/agenda/recurrence';
 import {
+  countBefore,
   defaultRule,
   firstOccurrence,
   followStart,
@@ -10,6 +11,8 @@ import {
   occurrencesBetween,
   occurrenceStarts,
   recurrenceIssues,
+  ruleFromOccurrence,
+  sameRule,
   weekdaysToMask,
 } from '@/core/agenda/recurrence';
 import type { EpochMs } from '@/core/types/primitives';
@@ -212,5 +215,102 @@ describe('materializeHorizon', () => {
   it('janela da agenda além do horizonte: vai até o fim da janela', () => {
     const windowEnd = local(2027, 6, 1);
     expect(materializeHorizon(now, { windowEnd })).toBe(windowEnd);
+  });
+});
+
+describe('dia do mês guardado (monthDay)', () => {
+  it('série do dia 31 continuada de 28 de fev. volta ao dia 31', () => {
+    const monthly: RecurrenceRule = { ...rule('monthly'), monthDay: 31 };
+    expect(firstN(local(2027, 2, 28, 8), monthly, 4)).toEqual([
+      '2027-02-28 08:00',
+      '2027-03-31 08:00',
+      '2027-04-30 08:00',
+      '2027-05-31 08:00',
+    ]);
+  });
+
+  it('followStart: mudar só a hora mantém o dia; mudar o dia passa a seguir o novo', () => {
+    const monthly: RecurrenceRule = { ...rule('monthly'), monthDay: 31 };
+    expect(followStart(monthly, local(2027, 2, 28, 8), local(2027, 2, 28, 10))).toBe(monthly);
+    expect(followStart(monthly, local(2027, 2, 28, 8), local(2027, 2, 26, 8))).toEqual(
+      rule('monthly'),
+    );
+  });
+
+  it('monthDay fora de 1–31 ou em outra frequência é inválido', () => {
+    const start = local(2027, 2, 28);
+    expect(recurrenceIssues({ ...rule('monthly'), monthDay: 32 }, start)).toEqual([
+      { field: 'recurrence', rule: 'invalid' },
+    ]);
+    expect(recurrenceIssues({ ...rule('daily'), monthDay: 31 }, start)).toEqual([
+      { field: 'recurrence', rule: 'invalid' },
+    ]);
+    expect(recurrenceIssues({ ...rule('monthly'), monthDay: 31 }, start)).toEqual([]);
+  });
+});
+
+describe('countBefore', () => {
+  it('conta só as repetições com início antes do instante', () => {
+    const pattern = { firstStartAt: local(2026, 12, 7, 18), rule: rule('weekly', [1, 3]) };
+    expect(countBefore(pattern, local(2026, 12, 7, 18))).toBe(0);
+    expect(countBefore(pattern, local(2026, 12, 14, 18))).toBe(2);
+    expect(countBefore(pattern, local(2026, 12, 14, 18, 1))).toBe(3);
+  });
+
+  it('respeita o fim da regra', () => {
+    const pattern = {
+      firstStartAt: local(2026, 12, 7),
+      rule: rule('daily', [], { kind: 'count', count: 3 }),
+    };
+    expect(countBefore(pattern, local(2027, 1, 1))).toBe(3);
+  });
+});
+
+describe('ruleFromOccurrence', () => {
+  it('"N vezes" vira o que falta, contando esta repetição', () => {
+    const pattern = {
+      firstStartAt: local(2026, 12, 7, 18),
+      rule: rule('weekly', [1, 3], { kind: 'count', count: 10 }),
+    };
+    expect(ruleFromOccurrence(pattern, local(2026, 12, 14, 18))).toEqual(
+      rule('weekly', [1, 3], { kind: 'count', count: 8 }),
+    );
+  });
+
+  it('fim por data e sem fim ficam iguais', () => {
+    const until: RecurrenceEnd = { kind: 'until', lastDay: local(2027, 3, 1) };
+    const pattern = { firstStartAt: local(2026, 12, 7), rule: rule('daily', [], until) };
+    expect(ruleFromOccurrence(pattern, local(2026, 12, 20))).toEqual(rule('daily', [], until));
+  });
+
+  it('todo mês a partir de um mês curto guarda o dia original', () => {
+    const pattern = { firstStartAt: local(2027, 1, 31, 8), rule: rule('monthly') };
+    expect(ruleFromOccurrence(pattern, local(2027, 2, 28, 8))).toEqual({
+      ...rule('monthly'),
+      monthDay: 31,
+    });
+    expect(ruleFromOccurrence(pattern, local(2027, 3, 31, 8))).toEqual(rule('monthly'));
+  });
+});
+
+describe('sameRule', () => {
+  it('compara frequência, dias (em qualquer ordem), fim e dia do mês', () => {
+    expect(sameRule(rule('weekly', [3, 1]), rule('weekly', [1, 3]))).toBe(true);
+    expect(sameRule(rule('weekly', [1]), rule('weekly', [1, 3]))).toBe(false);
+    expect(sameRule(rule('weekly', [1]), rule('biweekly', [1]))).toBe(false);
+    expect(
+      sameRule(
+        rule('daily', [], { kind: 'count', count: 3 }),
+        rule('daily', [], { kind: 'count', count: 4 }),
+      ),
+    ).toBe(false);
+    expect(
+      sameRule(
+        rule('daily', [], { kind: 'until', lastDay: 1 }),
+        rule('daily', [], { kind: 'until', lastDay: 1 }),
+      ),
+    ).toBe(true);
+    expect(sameRule(rule('daily'), rule('daily', [], { kind: 'count', count: 1 }))).toBe(false);
+    expect(sameRule({ ...rule('monthly'), monthDay: 31 }, rule('monthly'))).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 
 import type { EventDraft } from '../agenda/eventDraft';
-import type { AgendaEvent, EventId, EventKindOf, ModuleType } from '../agenda/types';
+import type { SeriesScope } from '../agenda/eventSeries';
+import type { AgendaEvent, EventKindOf, ModuleType } from '../agenda/types';
 
 /** Cores pastel do módulo (spec 2: módulos diferenciados por cores suaves). */
 export interface ModuleAppearance {
@@ -52,6 +53,9 @@ export interface ModuleEventForm {
   readonly titleFallback: string | null;
   /** Grava o evento novo. Lança ValidationError se o banco recusar. */
   create(draft: EventDraft): Promise<AgendaEvent>;
-  /** Grava a edição. null = o evento não existe mais. */
-  update(eventId: EventId, draft: EventDraft): Promise<AgendaEvent | null>;
+  /**
+   * Grava a edição. `scope`: só este evento ou também os próximos da série (evento avulso: sempre
+   * 'this'). null = o evento não existe mais.
+   */
+  update(event: AgendaEvent, draft: EventDraft, scope: SeriesScope): Promise<AgendaEvent | null>;
 }

@@ -13,7 +13,7 @@ export interface EventDraft {
   readonly notes: string;
   readonly startAt: EpochMs;
   readonly endAt: EpochMs;
-  /** Repetição escolhida na criação; null = não repete. */
+  /** Repetição (na edição de uma repetição, a regra a partir dela); null = não repete. */
   readonly recurrence: RecurrenceRule | null;
 }
 
@@ -64,15 +64,31 @@ export function changeDraftEnd(draft: EventDraft, endAt: EpochMs): EventDraft {
   return { ...draft, endAt };
 }
 
-/** Rascunho com os valores atuais de um evento salvo (formulário de edição). */
-export function draftFromEvent(event: AgendaEvent): EventDraft {
+/**
+ * Rascunho com os valores atuais de um evento salvo (formulário de edição). `recurrence` = regra
+ * da série a partir desta repetição (ruleFromOccurrence); null = evento avulso.
+ */
+export function draftFromEvent(
+  event: AgendaEvent,
+  recurrence: RecurrenceRule | null = null,
+): EventDraft {
   return {
     title: event.title,
     notes: event.notes ?? '',
     startAt: event.startAt,
     endAt: event.endAt,
-    recurrence: null,
+    recurrence,
   };
+}
+
+/** Título, notas e horários iguais (como seriam gravados: sem espaços nas pontas). */
+export function sameEventFields(a: EventDraft, b: EventDraft): boolean {
+  return (
+    a.title.trim() === b.title.trim() &&
+    a.notes.trim() === b.notes.trim() &&
+    a.startAt === b.startAt &&
+    a.endAt === b.endAt
+  );
 }
 
 /**

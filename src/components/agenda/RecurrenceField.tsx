@@ -7,7 +7,7 @@ import type {
   RecurrenceRule,
   Weekday,
 } from '@/core/agenda/recurrence';
-import { defaultRule, normalizeWeekdays, usesWeekdays } from '@/core/agenda/recurrence';
+import { defaultRule, monthDayOf, normalizeWeekdays, usesWeekdays } from '@/core/agenda/recurrence';
 import type { EpochMs } from '@/core/types/primitives';
 
 import { DateTimeField } from '../form/DateTimeField';
@@ -58,7 +58,7 @@ interface RecurrenceFieldProps {
   readonly errors: Readonly<Record<string, string>>;
 }
 
-/** "Repetir" e "Termina" do formulário de novo evento (regras prontas do Passo 9). */
+/** "Repetir" e "Termina" do formulário de evento (regras prontas do Passo 9). */
 export function RecurrenceField({ value, startAt, onChange, errors }: RecurrenceFieldProps) {
   function chooseRepeat(choice: RepeatChoice) {
     if (choice === 'none') onChange(null);
@@ -130,7 +130,7 @@ export function RecurrenceField({ value, startAt, onChange, errors }: Recurrence
       ) : null}
 
       {value?.frequency === 'monthly' ? (
-        <Text style={styles.hint}>{monthlyHint(startAt)}</Text>
+        <Text style={styles.hint}>{monthlyHint(monthDayOf(value, startAt))}</Text>
       ) : null}
 
       {value !== null ? (
@@ -183,8 +183,7 @@ export function RecurrenceField({ value, startAt, onChange, errors }: Recurrence
 }
 
 /** "Todo dia 15"; dias 29–31 avisam como ficam os meses mais curtos. */
-function monthlyHint(startAt: EpochMs): string {
-  const day = new Date(startAt).getDate();
+function monthlyHint(day: number): string {
   return day > 28
     ? `Todo dia ${day} (nos meses mais curtos, no último dia do mês).`
     : `Todo dia ${day}.`;

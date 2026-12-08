@@ -24,6 +24,7 @@ export default function NewEventScreen() {
   async function create(draft: EventDraft) {
     await moduleForm.create(draft);
     router.back();
+    return 'saved' as const;
   }
 
   return (

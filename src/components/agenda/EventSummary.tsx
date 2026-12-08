@@ -7,11 +7,17 @@ import { moduleDefinition, moduleKindLabel } from '@/core/modules/registry';
 import { colors, radius, spacing } from '../theme';
 import { EVENT_STATUS_LABEL } from './eventStatus';
 
+interface EventSummaryProps {
+  readonly event: AgendaEvent;
+  /** Regra da série ("Toda semana: segunda e quarta · 10 vezes"); null = avulso ou carregando. */
+  readonly recurrenceText?: string | null;
+}
+
 /**
- * Parte comum do Modo Foco, igual em todos os módulos: módulo, título, data e horário, situação e
- * notas. As ferramentas do módulo vêm abaixo, no painel do módulo.
+ * Parte comum do Modo Foco, igual em todos os módulos: módulo, título, data e horário, situação,
+ * repetição e notas. As ferramentas do módulo vêm abaixo, no painel do módulo.
  */
-export function EventSummary({ event }: { readonly event: AgendaEvent }) {
+export function EventSummary({ event, recurrenceText = null }: EventSummaryProps) {
   const { appearance } = moduleDefinition(event.moduleType);
   const span = formatEventSpan(event.startAt, event.endAt);
   const status = EVENT_STATUS_LABEL[event.status];
@@ -33,6 +39,16 @@ export function EventSummary({ event }: { readonly event: AgendaEvent }) {
             <View style={[styles.statusDot, { backgroundColor: appearance.accent }]} />
             <Text style={styles.status}>{status}</Text>
           </View>
+          {recurrenceText !== null ? (
+            <View>
+              <Text style={styles.status} accessibilityLabel={`Repete: ${recurrenceText}`}>
+                ↻ {recurrenceText}
+              </Text>
+              {event.occurrence?.exception === true ? (
+                <Text style={styles.status}>Alterado só neste dia.</Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
 

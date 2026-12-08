@@ -4,13 +4,14 @@ import { useEventRepository } from '@/core/agenda/useEventRepository';
 import { useEventSeriesService } from '@/core/agenda/useEventSeriesService';
 import type { ModuleEventForm } from '@/core/modules/types';
 
+import { occurrenceHasData } from './occurrenceData';
 import { useStudyBlockForm } from './study/useStudyBlockForm';
 
 function isStudyBlock({ moduleType, kind }: ModuleKind): boolean {
   return moduleType === 'study' && kind === 'study_block';
 }
 
-/** Tipos em que "Repetir" já aparece na criação. Bloco de estudo recorrente chega na parte 9c. */
+/** Tipos em que "Repetir" aparece. Bloco de estudo recorrente chega na parte 9c. */
 export function acceptsRecurrence(moduleKind: ModuleKind): boolean {
   return !isStudyBlock(moduleKind);
 }
@@ -44,6 +45,16 @@ export function useModuleEventForm(
       draft.recurrence === null
         ? events.create(draftToNewEvent(draft, moduleKind))
         : series.create(draftToNewEvent(draft, moduleKind), draft.recurrence),
-    update: (eventId, draft) => events.update(eventId, draftToPatch(draft)),
+    // Repetição: só ela vira exceção, ou a série é dividida a partir dela (com a regra do
+    // formulário). Evento avulso: edição simples.
+    update: (event, draft, scope) =>
+      event.occurrence === null
+        ? events.update(event.id, draftToPatch(draft))
+        : series.updateOccurrence(
+            event.id,
+            { patch: draftToPatch(draft), rule: draft.recurrence },
+            scope,
+            occurrenceHasData,
+          ),
   };
 }

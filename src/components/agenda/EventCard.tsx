@@ -22,7 +22,7 @@ interface EventCardProps {
   readonly onPress?: () => void;
 }
 
-/** Cartão minimalista: faixa e fundo pastel do módulo, horário, título e status. */
+/** Cartão minimalista: faixa e fundo pastel do módulo, horário, título, status e ↻ se repete. */
 export function EventCard({ entry, onPress }: EventCardProps) {
   const { event } = entry;
   const { appearance } = moduleDefinition(event.moduleType);
@@ -31,11 +31,12 @@ export function EventCard({ entry, onPress }: EventCardProps) {
   const status = event.status === 'scheduled' ? null : EVENT_STATUS_LABEL[event.status];
   const time = entryTimeLabel(entry);
   const done = event.status === 'completed' || event.status === 'skipped';
+  const repeats = event.occurrence !== null;
 
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${event.title}, ${time}, ${moduleLabel}${status ? `, ${status}` : ''}`}
+      accessibilityLabel={`${event.title}, ${time}, ${moduleLabel}${status ? `, ${status}` : ''}${repeats ? ', repete' : ''}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [
@@ -51,6 +52,7 @@ export function EventCard({ entry, onPress }: EventCardProps) {
           {event.title}
         </Text>
         <View style={styles.meta}>
+          {repeats ? <Text style={styles.metaText}>↻</Text> : null}
           <Text style={styles.metaText}>{moduleLabel}</Text>
           {status ? <Text style={styles.metaText}>· {status}</Text> : null}
         </View>

@@ -1,11 +1,11 @@
 import { addDays } from '@/core/agenda/calendar';
 import type { EventRepository, NewEventInput } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
-import type { EventSeriesService } from '@/core/agenda/eventSeries';
+import type { EventSeriesService, OccurrenceDataProbe } from '@/core/agenda/eventSeries';
 import { createEventSeriesService, EVENT_SERIES_COLUMN_NAMES } from '@/core/agenda/eventSeries';
 import type { RecurrenceRule } from '@/core/agenda/recurrence';
 import { MATERIALIZE_AHEAD_DAYS } from '@/core/agenda/recurrence';
-import type { AgendaEvent } from '@/core/agenda/types';
+import type { AgendaEvent, EventId } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
 import type { EpochMs } from '@/core/types/primitives';
 
@@ -207,5 +207,305 @@ describe('materializeUntil', () => {
 
   it('sem séries: não faz nada', async () => {
     expect(await series.materializeUntil()).toBe(0);
+  });
+});
+
+/** Probe dos módulos: só os ids dados "têm dados". */
+function dataIn(...ids: EventId[]): OccurrenceDataProbe {
+  return async (_executor, eventIds) => new Set(eventIds.filter((id) => ids.includes(id)));
+}
+const NO_DATA = dataIn();
+
+/** Eventos visíveis como "AAAA-MM-DD HH título", em ordem. */
+async function agendaText(): Promise<string[]> {
+  return (await seriesEvents()).map((event) => {
+    const d = new Date(event.startAt);
+    const pad = (x: number) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())} ${event.title}`;
+  });
+}
+
+async function seriesRow(id: string) {
+  return harness.handle.db.getFirst<{
+    occurrence_count: number | null;
+    until_day: number | null;
+    deleted_at: number | null;
+    month_day: number | null;
+  }>('SELECT occurrence_count, until_day, deleted_at, month_day FROM event_series WHERE id = ?', [
+    id,
+  ]);
+}
+
+/** Série seg./qua. às 18h, 3 semanas (6 vezes): 7, 9, 14, 16, 21, 23/12. */
+async function sixMonWed(): Promise<AgendaEvent[]> {
+  await series.create(input(local(2026, 12, 7, 18)), {
+    ...MON_WED,
+    end: { kind: 'count', count: 6 },
+  });
+  return seriesEvents();
+}
+
+describe('updateOccurrence: só este', () => {
+  it('muda só esta repetição, que vira exceção; a série não muda', async () => {
+    const all = await sixMonWed();
+    const updated = await series.updateOccurrence(
+      all[2]!.id,
+      { patch: { title: 'Treino leve' }, rule: null },
+      'this',
+      NO_DATA,
+    );
+
+    expect(updated).toMatchObject({ title: 'Treino leve', occurrence: { exception: true } });
+    expect(await agendaText()).toEqual([
+      '2026-12-07 18 Treino A',
+      '2026-12-09 18 Treino A',
+      '2026-12-14 18 Treino leve',
+      '2026-12-16 18 Treino A',
+      '2026-12-21 18 Treino A',
+      '2026-12-23 18 Treino A',
+    ]);
+    expect(await seriesRow(all[0]!.occurrence!.seriesId)).toMatchObject({ occurrence_count: 6 });
+  });
+
+  it('sem mudança de verdade: não vira exceção', async () => {
+    const all = await sixMonWed();
+    const updated = await series.updateOccurrence(
+      all[2]!.id,
+      { patch: { title: ' Treino A ' }, rule: null },
+      'this',
+      NO_DATA,
+    );
+    expect(updated?.occurrence?.exception).toBe(false);
+  });
+
+  it('evento avulso: edição simples', async () => {
+    const single = await events.create(input(local(2026, 12, 8, 7)));
+    const updated = await series.updateOccurrence(
+      single.id,
+      { patch: { title: 'Outro' }, rule: null },
+      'following',
+      NO_DATA,
+    );
+    expect(updated).toMatchObject({ title: 'Outro', occurrence: null });
+  });
+
+  it('evento excluído: null', async () => {
+    const all = await sixMonWed();
+    await events.softDelete(all[0]!.id);
+    expect(
+      await series.updateOccurrence(
+        all[0]!.id,
+        { patch: { title: 'X' }, rule: null },
+        'this',
+        NO_DATA,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('updateOccurrence: este e os próximos', () => {
+  it('divide a série: anteriores intactos, deste em diante com as mudanças', async () => {
+    const all = await sixMonWed();
+    const edited = all[2]!;
+    const oldSeriesId = edited.occurrence!.seriesId;
+    const updated = await series.updateOccurrence(
+      edited.id,
+      {
+        patch: {
+          title: 'Treino B',
+          startAt: local(2026, 12, 14, 19),
+          endAt: local(2026, 12, 14, 20),
+        },
+        rule: { ...MON_WED, end: { kind: 'count', count: 4 } },
+      },
+      'following',
+      NO_DATA,
+    );
+
+    // Mesmo evento (o que estiver ligado a ele continua), agora primeiro da série nova.
+    expect(updated).toMatchObject({ id: edited.id, title: 'Treino B' });
+    expect(updated!.occurrence).toEqual({
+      seriesId: expect.not.stringMatching(oldSeriesId),
+      occurrenceStart: local(2026, 12, 14, 19),
+      exception: false,
+    });
+    expect(await agendaText()).toEqual([
+      '2026-12-07 18 Treino A',
+      '2026-12-09 18 Treino A',
+      '2026-12-14 19 Treino B',
+      '2026-12-16 19 Treino B',
+      '2026-12-21 19 Treino B',
+      '2026-12-23 19 Treino B',
+    ]);
+    // A antiga passa a gerar só as 2 anteriores (não volta a criar nada depois).
+    expect(await seriesRow(oldSeriesId)).toMatchObject({
+      occurrence_count: 2,
+      until_day: null,
+      deleted_at: null,
+    });
+    harness.clock.advance(60 * DAY);
+    await series.materializeUntil(local(2027, 6, 1));
+    expect(await agendaText()).toHaveLength(6);
+  });
+
+  it('repetições futuras com dados ficam como estão, presas à nova série no mesmo dia', async () => {
+    const all = await sixMonWed();
+    const [, , edited, wed16, mon21] = all;
+    await events.setStatus(wed16!.id, 'completed');
+
+    await series.updateOccurrence(
+      edited!.id,
+      {
+        patch: {
+          title: 'Treino B',
+          startAt: local(2026, 12, 14, 19),
+          endAt: local(2026, 12, 14, 20),
+        },
+        rule: { ...MON_WED, end: { kind: 'count', count: 4 } },
+      },
+      'following',
+      dataIn(mon21!.id),
+    );
+
+    expect(await agendaText()).toEqual([
+      '2026-12-07 18 Treino A',
+      '2026-12-09 18 Treino A',
+      '2026-12-14 19 Treino B',
+      '2026-12-16 18 Treino A', // concluído: não mudou e a nova série não criou outro no dia
+      '2026-12-21 18 Treino A', // tem registros do módulo
+      '2026-12-23 19 Treino B',
+    ]);
+    const kept = await events.getById(wed16!.id);
+    expect(kept).toMatchObject({ status: 'completed', occurrence: { exception: true } });
+    expect(kept!.occurrence!.seriesId).toBe(
+      (await events.getById(edited!.id))!.occurrence!.seriesId,
+    );
+  });
+
+  it('"Não repete": este fica avulso, os próximos saem (os com dados ficam, avulsos)', async () => {
+    const all = await sixMonWed();
+    await series.updateOccurrence(
+      all[3]!.id,
+      { patch: { title: 'Editado' }, rule: null },
+      'this',
+      NO_DATA,
+    );
+    const updated = await series.updateOccurrence(
+      all[2]!.id,
+      { patch: { title: 'Último' }, rule: null },
+      'following',
+      NO_DATA,
+    );
+    expect(updated).toMatchObject({ title: 'Último', occurrence: null });
+    expect(await agendaText()).toEqual([
+      '2026-12-07 18 Treino A',
+      '2026-12-09 18 Treino A',
+      '2026-12-14 18 Último',
+      '2026-12-16 18 Editado',
+    ]);
+    expect(await events.getById(all[3]!.id)).toMatchObject({ occurrence: null });
+  });
+
+  it('a partir da primeira repetição: a série antiga é excluída', async () => {
+    const all = await sixMonWed();
+    const oldSeriesId = all[0]!.occurrence!.seriesId;
+    await series.updateOccurrence(
+      all[0]!.id,
+      { patch: { title: 'Novo' }, rule: { ...MON_WED, end: { kind: 'count', count: 6 } } },
+      'following',
+      NO_DATA,
+    );
+    expect(await series.getById(oldSeriesId)).toBeNull();
+    expect((await agendaText()).every((line) => line.endsWith('Novo'))).toBe(true);
+    expect(await agendaText()).toHaveLength(6);
+  });
+
+  it('regra inválida: ValidationError e nada muda', async () => {
+    const all = await sixMonWed();
+    const before = await agendaText();
+    const error = await rejectionOf(
+      series.updateOccurrence(
+        all[2]!.id,
+        {
+          patch: { title: 'X' },
+          rule: { frequency: 'weekly', weekdays: [], end: { kind: 'never' } },
+        },
+        'following',
+        NO_DATA,
+      ),
+    );
+    expect(isAppError(error, 'validation')).toBe(true);
+    expect(await agendaText()).toEqual(before);
+    expect(await seriesRow(all[0]!.occurrence!.seriesId)).toMatchObject({ occurrence_count: 6 });
+  });
+
+  it('todo mês do dia 31 continuado em 28 de fev. guarda o dia 31', async () => {
+    await series.create(input(local(2027, 1, 31, 8)), {
+      frequency: 'monthly',
+      weekdays: [],
+      end: { kind: 'count', count: 4 },
+    });
+    const feb = (await seriesEvents())[1]!;
+    const updated = await series.updateOccurrence(
+      feb.id,
+      {
+        patch: { title: 'Aluguel' },
+        rule: {
+          frequency: 'monthly',
+          weekdays: [],
+          end: { kind: 'count', count: 3 },
+          monthDay: 31,
+        },
+      },
+      'following',
+      NO_DATA,
+    );
+    expect(await seriesRow(updated!.occurrence!.seriesId)).toMatchObject({ month_day: 31 });
+    // 30/4 fica além das 8 semanas da série nova: a agenda navega até lá.
+    await series.materializeUntil(local(2027, 6, 1));
+    expect(await agendaText()).toEqual([
+      '2027-01-31 08 Treino A',
+      '2027-02-28 08 Aluguel',
+      '2027-03-31 08 Aluguel',
+      '2027-04-30 08 Aluguel',
+    ]);
+  });
+});
+
+describe('deleteOccurrence', () => {
+  it('só este: os outros ficam e ele não volta', async () => {
+    const all = await sixMonWed();
+    expect(await series.deleteOccurrence(all[2]!.id, 'this', NO_DATA)).toBe(true);
+    harness.clock.advance(60 * DAY);
+    await series.materializeUntil(local(2027, 6, 1));
+    expect(await agendaText()).toHaveLength(5);
+    expect(await events.getById(all[2]!.id)).toBeNull();
+  });
+
+  it('este e os próximos: a série termina antes dele; os com dados ficam', async () => {
+    const all = await sixMonWed();
+    await events.setStatus(all[4]!.id, 'skipped');
+    expect(await series.deleteOccurrence(all[2]!.id, 'following', NO_DATA)).toBe(true);
+    expect(await agendaText()).toEqual([
+      '2026-12-07 18 Treino A',
+      '2026-12-09 18 Treino A',
+      '2026-12-21 18 Treino A',
+    ]);
+    expect(await seriesRow(all[0]!.occurrence!.seriesId)).toMatchObject({ occurrence_count: 2 });
+    // Pulado: fica, mas fora da série (a regra dele acabou).
+    expect(await events.getById(all[4]!.id)).toMatchObject({ status: 'skipped', occurrence: null });
+  });
+
+  it('a partir da primeira: a série é excluída', async () => {
+    const all = await sixMonWed();
+    await series.deleteOccurrence(all[0]!.id, 'following', NO_DATA);
+    expect(await agendaText()).toEqual([]);
+    expect(await series.getById(all[0]!.occurrence!.seriesId)).toBeNull();
+  });
+
+  it('evento que não existe: false', async () => {
+    const all = await sixMonWed();
+    await events.softDelete(all[0]!.id);
+    expect(await series.deleteOccurrence(all[0]!.id, 'following', NO_DATA)).toBe(false);
   });
 });

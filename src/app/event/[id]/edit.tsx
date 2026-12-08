@@ -4,19 +4,29 @@ import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 
 import { EventForm } from '@/components/agenda/EventForm';
 import { EventLoadStatus } from '@/components/agenda/EventLoadStatus';
+import type { SeriesScopeQuestion } from '@/components/agenda/seriesScopeDialogs';
+import { askSeriesScope } from '@/components/agenda/seriesScopeDialogs';
 import { colors, radius, spacing } from '@/components/theme';
 import type { EventDraft } from '@/core/agenda/eventDraft';
-import { draftFromEvent, parseEventIdParam } from '@/core/agenda/eventDraft';
-import type { EventId } from '@/core/agenda/types';
+import { draftFromEvent, parseEventIdParam, sameEventFields } from '@/core/agenda/eventDraft';
+import type { SeriesScope } from '@/core/agenda/eventSeries';
+import type { RecurrenceRule } from '@/core/agenda/recurrence';
+import { ruleFromOccurrence, sameRule } from '@/core/agenda/recurrence';
+import type { AgendaEvent } from '@/core/agenda/types';
 import { useAgendaEvent } from '@/core/agenda/useAgendaEvent';
-import { useEventRepository } from '@/core/agenda/useEventRepository';
+import { useEventSeries } from '@/core/agenda/useEventSeries';
+import { useEventSeriesService } from '@/core/agenda/useEventSeriesService';
 import { NEW_EVENT_TYPES } from '@/core/modules/registry';
-import { useModuleEventForm } from '@/modules/eventForms';
+import { acceptsRecurrence, useModuleEventForm } from '@/modules/eventForms';
+import { occurrenceHasData } from '@/modules/occurrenceData';
 
 /**
  * Editar evento: modal aberto pelo botão "Editar" do Modo Foco. Módulo e tipo não mudam (spec do
  * repositório); o módulo pode ter campos próprios (ex.: tópico do bloco de estudo). A exclusão é
  * lógica (deleted_at) e pede confirmação.
+ *
+ * Repetição de uma série: o formulário mostra "Repetir" com a regra a partir dela, e salvar ou
+ * excluir pergunta "Só este" / "Este e os próximos".
  */
 export default function EditEventScreen() {
   const { id: idParam } = useLocalSearchParams<{ id: string }>();
@@ -25,6 +35,7 @@ export default function EditEventScreen() {
   const loadedEvent = state.status === 'ready' ? state.event : null;
   // Antes do evento carregar, qualquer tipo serve: o formulário só aparece depois.
   const moduleForm = useModuleEventForm(loadedEvent ?? NEW_EVENT_TYPES[0].moduleKind, loadedEvent);
+  const series = useEventSeries(loadedEvent?.occurrence?.seriesId ?? null);
 
   if (state.status !== 'ready') {
     return <EventLoadStatus state={state} onRetry={retry} />;
@@ -32,43 +43,87 @@ export default function EditEventScreen() {
   if (moduleForm.status !== 'ready') {
     return <EventLoadStatus state={{ status: moduleForm.status }} onRetry={moduleForm.retry} />;
   }
+  if (series.state.status !== 'ready') {
+    return <EventLoadStatus state={{ status: series.state.status }} onRetry={series.reload} />;
+  }
 
   const { event } = state;
+  const loadedSeries = series.state.series;
+  // Série excluída (ex.: encerrada antes desta repetição): o evento se edita como avulso.
+  const initialRule =
+    event.occurrence !== null && loadedSeries !== null
+      ? ruleFromOccurrence(loadedSeries, event.occurrence.occurrenceStart)
+      : null;
+  const initialDraft = draftFromEvent(event, initialRule);
 
-  async function update(draft: EventDraft) {
-    const updated = await moduleForm.update(event.id, draft);
+  async function update(draft: EventDraft): Promise<'saved' | 'cancelled'> {
+    let scope: SeriesScope = 'this';
+    if (initialRule !== null) {
+      const question = scopeQuestion(initialDraft, draft, initialRule);
+      // Nada mudou: não há o que perguntar nem gravar.
+      if (question === null) {
+        router.back();
+        return 'saved';
+      }
+      const chosen = await askSeriesScope(question, draft.title);
+      if (chosen === null) return 'cancelled';
+      scope = chosen;
+    }
+    const updated = await moduleForm.update(event, draft, scope);
     if (updated === null) {
       Alert.alert('Evento não encontrado', 'Ele foi excluído enquanto você editava.');
     }
     router.back();
+    return 'saved';
   }
 
   return (
     <EventForm
       key={event.id}
       screenTitle="Editar evento"
-      initialDraft={draftFromEvent(event)}
+      initialDraft={initialDraft}
       moduleKind={event}
       onSubmit={update}
       moduleForm={moduleForm}
-      footer={<DeleteButton id={event.id} title={event.title} />}
+      allowRecurrence={initialRule !== null && acceptsRecurrence(event)}
+      footer={<DeleteButton event={event} recurring={initialRule !== null} />}
     />
   );
 }
 
-/** Exclusão com confirmação. Excluir é lógico: o evento some da agenda, mas o registro fica. */
-function DeleteButton({ id, title }: { readonly id: EventId; readonly title: string }) {
-  const events = useEventRepository();
+/** Pergunta certa ao salvar uma repetição; null = nada mudou. */
+function scopeQuestion(
+  initial: EventDraft,
+  draft: EventDraft,
+  initialRule: RecurrenceRule,
+): SeriesScopeQuestion | null {
+  if (draft.recurrence === null) return 'stop';
+  if (!sameRule(draft.recurrence, initialRule)) return 'change-rule';
+  return sameEventFields(initial, draft) ? null : 'save';
+}
+
+/**
+ * Exclusão com confirmação. Excluir é lógico: o evento some da agenda, mas o registro fica.
+ * Repetição: pergunta se exclui só ela ou também as próximas.
+ */
+function DeleteButton({
+  event,
+  recurring,
+}: {
+  readonly event: AgendaEvent;
+  readonly recurring: boolean;
+}) {
+  const series = useEventSeriesService();
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
 
-  async function remove() {
+  async function remove(scope: SeriesScope) {
     if (deletingRef.current) return;
     deletingRef.current = true;
     setDeleting(true);
     try {
       // false = já tinha sido excluído: o resultado para a pessoa é o mesmo.
-      await events.softDelete(id);
+      await series.deleteOccurrence(event.id, scope, occurrenceHasData);
       // Volta direto para a agenda: o Modo Foco embaixo mostraria um evento que não existe mais.
       router.dismissTo('/');
     } catch {
@@ -79,9 +134,15 @@ function DeleteButton({ id, title }: { readonly id: EventId; readonly title: str
   }
 
   function confirm() {
-    Alert.alert('Excluir evento?', `"${title}" vai sair da agenda.`, [
+    if (recurring) {
+      void askSeriesScope('delete', event.title).then((scope) => {
+        if (scope !== null) void remove(scope);
+      });
+      return;
+    }
+    Alert.alert('Excluir evento?', `"${event.title}" vai sair da agenda.`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Excluir', style: 'destructive', onPress: () => void remove() },
+      { text: 'Excluir', style: 'destructive', onPress: () => void remove('this') },
     ]);
   }
 
