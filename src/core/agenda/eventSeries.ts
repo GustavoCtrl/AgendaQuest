@@ -121,6 +121,30 @@ export type OccurrenceDataProbe = (
   eventIds: readonly EventId[],
 ) => Promise<ReadonlySet<EventId>>;
 
+/**
+ * O que os módulos acrescentam às séries (src/modules/seriesHooks). O núcleo não conhece as
+ * tabelas dos módulos: chama estes ganchos dentro das suas transações.
+ */
+export interface SeriesModuleHooks {
+  /** Repetições que a série acabou de criar: o módulo grava o que é dele (ex.: sessão de estudo). */
+  readonly occurrencesCreated: (
+    deps: RepositoryDependencies,
+    series: EventSeries,
+    eventIds: readonly EventId[],
+  ) => Promise<void>;
+  /** Repetições com registros do módulo: não saem da agenda nem mudam com a série. */
+  readonly hasData: OccurrenceDataProbe;
+}
+
+/** Sem módulos (testes do núcleo). */
+export const NO_SERIES_HOOKS: SeriesModuleHooks = {
+  occurrencesCreated: async () => undefined,
+  hasData: async () => new Set(),
+};
+
+/** Série recém-gravada, antes das repetições: o módulo liga o que é dele (ex.: tópico do estudo). */
+export type SeriesAttach = (deps: RepositoryDependencies, series: EventSeries) => Promise<void>;
+
 export interface OccurrenceChange {
   readonly patch: EventPatch;
   /**
@@ -128,6 +152,13 @@ export interface OccurrenceChange {
    * null = deixa de repetir (este evento fica avulso).
    */
   readonly rule: RecurrenceRule | null;
+  /**
+   * Parte do módulo deste evento (ex.: trocar o tópico), na mesma transação, depois do evento.
+   * Devolve se mudou algo (em 'this', o evento vira exceção).
+   */
+  readonly moduleUpdate?: (deps: RepositoryDependencies, eventId: EventId) => Promise<boolean>;
+  /** Em 'following' com regra: liga a série nova ao módulo antes de criar as repetições. */
+  readonly attach?: SeriesAttach;
 }
 
 export interface EventSeriesService {
@@ -136,7 +167,7 @@ export interface EventSeriesService {
    * numa transação. Devolve a primeira repetição. Lança ValidationError: campos do evento ou da
    * regra (recurrenceWeekdays, recurrenceUntil, recurrenceCount).
    */
-  create(input: NewEventInput, rule: RecurrenceRule): Promise<AgendaEvent>;
+  create(input: NewEventInput, rule: RecurrenceRule, attach?: SeriesAttach): Promise<AgendaEvent>;
   /** Só séries não excluídas. */
   getById(id: EventSeriesId): Promise<EventSeries | null>;
   /**
@@ -159,17 +190,12 @@ export interface EventSeriesService {
     eventId: EventId,
     change: OccurrenceChange,
     scope: SeriesScope,
-    hasData: OccurrenceDataProbe,
   ): Promise<AgendaEvent | null>;
   /**
    * Exclui uma repetição ('this') ou ela e as próximas ('following': a série termina antes dela;
    * repetições futuras com dados ficam, avulsas). false = o evento não existia.
    */
-  deleteOccurrence(
-    eventId: EventId,
-    scope: SeriesScope,
-    hasData: OccurrenceDataProbe,
-  ): Promise<boolean>;
+  deleteOccurrence(eventId: EventId, scope: SeriesScope): Promise<boolean>;
 }
 
 /** Maior lista de ids numa consulta IN (limite de parâmetros do SQLite). */
@@ -189,8 +215,10 @@ interface FutureOccurrenceRow {
 
 export function createEventSeriesService(
   deps: RepositoryDependencies & { readonly db: SqlDatabase },
+  hooks: SeriesModuleHooks,
 ): EventSeriesService {
   const { db, clock, ids } = deps;
+  const scoped = (executor: SqlExecutor): RepositoryDependencies => ({ db: executor, clock, ids });
 
   async function getById(executor: SqlExecutor, id: EventSeriesId): Promise<EventSeries | null> {
     const row = await executor.getFirst<EventSeriesRow>(
@@ -217,7 +245,7 @@ export function createEventSeriesService(
     if (series.materializedUntil >= until) return 0;
     const starts = occurrencesBetween(patternOf(series), series.materializedUntil, until);
     const now = clock.now();
-    let created = 0;
+    const created: EventId[] = [];
     for (const start of starts) {
       const event: AgendaEvent = {
         moduleType: series.moduleType,
@@ -241,13 +269,14 @@ export function createEventSeriesService(
          ON CONFLICT (series_id, occurrence_start) WHERE series_id IS NOT NULL DO NOTHING`,
         values,
       );
-      created += result.changes;
+      if (result.changes > 0) created.push(event.id);
     }
+    if (created.length > 0) await hooks.occurrencesCreated(scoped(executor), series, created);
     await executor.run(`UPDATE ${TABLE} SET materialized_until = ? WHERE id = ?`, [
       until,
       series.id,
     ]);
-    return created;
+    return created.length;
   }
 
   /** Grava a série (sem repetições: o horizonte começa no primeiro início). */
@@ -291,7 +320,6 @@ export function createEventSeriesService(
   async function withData(
     executor: SqlExecutor,
     rows: readonly FutureOccurrenceRow[],
-    hasData: OccurrenceDataProbe,
   ): Promise<Set<string>> {
     const kept = new Set<string>();
     for (const row of rows) {
@@ -299,7 +327,7 @@ export function createEventSeriesService(
     }
     const rest = rows.filter((row) => !kept.has(row.id)).map((row) => row.id as EventId);
     for (let i = 0; i < rest.length; i += ID_CHUNK) {
-      const found = await hasData(executor, rest.slice(i, i + ID_CHUNK));
+      const found = await hooks.hasData(executor, rest.slice(i, i + ID_CHUNK));
       for (const id of found) kept.add(id);
     }
     return kept;
@@ -316,7 +344,6 @@ export function createEventSeriesService(
     series: EventSeries,
     slot: EpochMs,
     exceptId: EventId,
-    hasData: OccurrenceDataProbe,
   ): Promise<FutureOccurrenceRow[]> {
     const now = clock.now();
     const before = countBefore(patternOf(series), slot);
@@ -337,7 +364,7 @@ export function createEventSeriesService(
        WHERE series_id = ? AND occurrence_start > ? AND id <> ? AND deleted_at IS NULL`,
       [series.id, slot, exceptId],
     );
-    const kept = await withData(executor, future, hasData);
+    const kept = await withData(executor, future);
     for (const row of future) {
       await executor.run(
         kept.has(row.id)
@@ -382,7 +409,7 @@ export function createEventSeriesService(
   return {
     getById: (id) => getById(db, id),
 
-    async create(input, rule) {
+    async create(input, rule, attach) {
       const title = normalizeTitle(input.title);
       const moduleKind = parseModuleKind(input.moduleType, input.kind);
       const issues = [
@@ -393,6 +420,7 @@ export function createEventSeriesService(
 
       return db.transaction(async (tx) => {
         const series = await insertSeries(tx, input, rule);
+        await attach?.(scoped(tx), series);
         await materialize(
           tx,
           series,
@@ -424,9 +452,9 @@ export function createEventSeriesService(
       });
     },
 
-    updateOccurrence(eventId, change, scope, hasData) {
+    updateOccurrence(eventId, change, scope) {
       return db.transaction(async (tx) => {
-        const events = createEventRepository({ db: tx, clock, ids });
+        const events = createEventRepository(scoped(tx));
         const current = await getEvent(tx, eventId);
         if (current === null) return null;
         const occurrence = current.occurrence;
@@ -434,12 +462,14 @@ export function createEventSeriesService(
 
         if (scope === 'this' || occurrence === null || series === null) {
           const updated = await events.update(eventId, change.patch);
+          if (updated === null) return null;
+          const moduleChanged = (await change.moduleUpdate?.(scoped(tx), eventId)) ?? false;
           const changed =
-            updated !== null &&
-            (updated.title !== current.title ||
-              updated.notes !== current.notes ||
-              updated.startAt !== current.startAt ||
-              updated.endAt !== current.endAt);
+            moduleChanged ||
+            updated.title !== current.title ||
+            updated.notes !== current.notes ||
+            updated.startAt !== current.startAt ||
+            updated.endAt !== current.endAt;
           if (!changed || occurrence === null || occurrence.exception) return updated;
           await tx.run('UPDATE events SET series_exception = 1 WHERE id = ?', [eventId]);
           return getEvent(tx, eventId);
@@ -452,14 +482,9 @@ export function createEventSeriesService(
           const issues = recurrenceIssues(change.rule, updated.startAt);
           if (issues.length > 0) throw new ValidationError(issues);
         }
+        await change.moduleUpdate?.(scoped(tx), eventId);
 
-        const kept = await endSeriesBefore(
-          tx,
-          series,
-          occurrence.occurrenceStart,
-          eventId,
-          hasData,
-        );
+        const kept = await endSeriesBefore(tx, series, occurrence.occurrenceStart, eventId);
 
         if (change.rule === null) {
           await tx.run(
@@ -471,6 +496,7 @@ export function createEventSeriesService(
         }
 
         const next = await insertSeries(tx, updated, change.rule);
+        await change.attach?.(scoped(tx), next);
         // Início fora da regra (ex.: movido para um dia que não está nos dias da semana): o evento
         // continua sendo o primeiro da série, mas como exceção.
         const inRule = firstOccurrence(patternOf(next)) === updated.startAt;
@@ -488,7 +514,7 @@ export function createEventSeriesService(
       });
     },
 
-    deleteOccurrence(eventId, scope, hasData) {
+    deleteOccurrence(eventId, scope) {
       return db.transaction(async (tx) => {
         const current = await getEvent(tx, eventId);
         if (current === null) return false;
@@ -496,11 +522,11 @@ export function createEventSeriesService(
         if (scope === 'following' && occurrence !== null) {
           const series = await getById(tx, occurrence.seriesId);
           if (series !== null) {
-            await endSeriesBefore(tx, series, occurrence.occurrenceStart, eventId, hasData);
+            await endSeriesBefore(tx, series, occurrence.occurrenceStart, eventId);
           }
         }
         // A linha excluída fica: a repetição não é recriada quando o horizonte avança.
-        return createEventRepository({ db: tx, clock, ids }).softDelete(eventId);
+        return createEventRepository(scoped(tx)).softDelete(eventId);
       });
     },
   };

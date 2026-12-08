@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { useSeriesHooks } from '@/core/agenda/SeriesHooksProvider';
 import { useDeviceDependencies } from '@/core/database/useDeviceDependencies';
 
 import type { StudyBlockService } from './studyBlocks';
@@ -24,5 +25,6 @@ export function useStudyTopicRepository(): StudyTopicRepository {
 /** Criação e edição de blocos de estudo (evento + sessão) ligadas ao banco do aparelho. */
 export function useStudyBlockService(): StudyBlockService {
   const deps = useDeviceDependencies();
-  return useMemo(() => createStudyBlockService(deps), [deps]);
+  const seriesHooks = useSeriesHooks();
+  return useMemo(() => createStudyBlockService(deps, seriesHooks), [deps, seriesHooks]);
 }

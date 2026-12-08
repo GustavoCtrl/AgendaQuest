@@ -4,8 +4,10 @@ import { StyleSheet, View } from 'react-native';
 
 import { DatabaseErrorScreen } from '@/components/DatabaseErrorScreen';
 import { AppLockProvider } from '@/components/security/AppLockProvider';
+import { SeriesHooksProvider } from '@/core/agenda/SeriesHooksProvider';
 import { DatabaseProvider } from '@/core/database/DatabaseProvider';
 import { deviceDatabaseSession } from '@/core/database/deviceDatabase';
+import { seriesModuleHooks } from '@/modules/seriesHooks';
 
 export default function RootLayout() {
   return (
@@ -16,17 +18,20 @@ export default function RootLayout() {
         renderFailure={(error, actions) => <DatabaseErrorScreen error={error} actions={actions} />}
       >
         <AppLockProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen
-              name="event/new"
-              options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
-            />
-            <Stack.Screen name="event/[id]" options={{ headerShown: true, title: 'Modo Foco' }} />
-            <Stack.Screen
-              name="event/[id]/edit"
-              options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
-            />
-          </Stack>
+          {/* Os módulos entram nas séries de eventos (sessão de cada repetição de estudo...). */}
+          <SeriesHooksProvider hooks={seriesModuleHooks}>
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen
+                name="event/new"
+                options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
+              />
+              <Stack.Screen name="event/[id]" options={{ headerShown: true, title: 'Modo Foco' }} />
+              <Stack.Screen
+                name="event/[id]/edit"
+                options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
+              />
+            </Stack>
+          </SeriesHooksProvider>
         </AppLockProvider>
       </DatabaseProvider>
       <StatusBar style="dark" />

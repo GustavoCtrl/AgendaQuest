@@ -24,6 +24,7 @@ const EXPECTED_TABLES = [
   'metric_rollups',
   'review_logs',
   'schema_migrations',
+  'study_series',
   'study_session_contents',
   'study_sessions',
   'study_subjects',

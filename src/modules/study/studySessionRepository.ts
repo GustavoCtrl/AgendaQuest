@@ -83,6 +83,11 @@ export interface StudySessionRepository {
    * um bloco de estudo vivo (eventId) ou se o tópico não existir mais (topicId).
    */
   createForBlock(eventId: EventId, topicId: StudyTopicId): Promise<StudySession>;
+  /**
+   * Sessão de uma repetição de bloco recorrente, criada junto com o evento. O tópico vem da série
+   * e pode já ter sido excluído (a tela mostra "tópico excluído", como num bloco avulso).
+   */
+  createForOccurrence(eventId: EventId, topicId: StudyTopicId): Promise<void>;
   /** Sessão do evento; null = o evento não tem sessão. */
   getByEventId(eventId: EventId): Promise<StudySession | null>;
   /**
@@ -155,6 +160,15 @@ export function createStudySessionRepository({
 
   return {
     getByEventId,
+
+    async createForOccurrence(eventId, topicId) {
+      const now = clock.now();
+      await db.run(
+        `INSERT INTO ${TABLE} (id, event_id, topic_id, subject_id, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, ?, ?)`,
+        [ids.newId<StudySessionId>(), eventId, topicId, now, now],
+      );
+    },
 
     async createForBlock(eventId, topicId) {
       const event = await db.getFirst<{ module_type: string; kind: string }>(

@@ -1,7 +1,7 @@
 import { addDays } from '@/core/agenda/calendar';
 import type { EventRepository, NewEventInput } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
-import type { EventSeriesService, OccurrenceDataProbe } from '@/core/agenda/eventSeries';
+import type { EventSeriesService } from '@/core/agenda/eventSeries';
 import { createEventSeriesService, EVENT_SERIES_COLUMN_NAMES } from '@/core/agenda/eventSeries';
 import type { RecurrenceRule } from '@/core/agenda/recurrence';
 import { MATERIALIZE_AHEAD_DAYS } from '@/core/agenda/recurrence';
@@ -17,12 +17,28 @@ const DAY = 24 * HOUR;
 
 let harness: RepositoryHarness;
 let series: EventSeriesService;
+/** Repetições que o módulo de mentira diz ter registros. */
+let withModuleData: EventId[];
+/** Chamadas de occurrencesCreated. */
+let created: { seriesId: string; count: number }[];
 let events: EventRepository;
 
 beforeEach(async () => {
   harness = await createRepositoryHarness();
   // Relógio do harness: domingo, 6/12/2026, 09:00 em São Paulo.
-  series = createEventSeriesService({ ...harness.deps, db: harness.handle.db });
+  withModuleData = [];
+  created = [];
+  series = createEventSeriesService(
+    { ...harness.deps, db: harness.handle.db },
+    {
+      // Módulos de mentira: registram as repetições criadas e dizem quais "têm dados".
+      occurrencesCreated: async (_deps, createdIn, eventIds) => {
+        created.push({ seriesId: createdIn.id, count: eventIds.length });
+      },
+      hasData: async (_executor, eventIds) =>
+        new Set(eventIds.filter((id) => withModuleData.includes(id))),
+    },
+  );
   events = createEventRepository(harness.deps);
 });
 afterEach(() => harness.close());
@@ -210,12 +226,6 @@ describe('materializeUntil', () => {
   });
 });
 
-/** Probe dos módulos: só os ids dados "têm dados". */
-function dataIn(...ids: EventId[]): OccurrenceDataProbe {
-  return async (_executor, eventIds) => new Set(eventIds.filter((id) => ids.includes(id)));
-}
-const NO_DATA = dataIn();
-
 /** Eventos visíveis como "AAAA-MM-DD HH título", em ordem. */
 async function agendaText(): Promise<string[]> {
   return (await seriesEvents()).map((event) => {
@@ -252,7 +262,6 @@ describe('updateOccurrence: só este', () => {
       all[2]!.id,
       { patch: { title: 'Treino leve' }, rule: null },
       'this',
-      NO_DATA,
     );
 
     expect(updated).toMatchObject({ title: 'Treino leve', occurrence: { exception: true } });
@@ -273,7 +282,6 @@ describe('updateOccurrence: só este', () => {
       all[2]!.id,
       { patch: { title: ' Treino A ' }, rule: null },
       'this',
-      NO_DATA,
     );
     expect(updated?.occurrence?.exception).toBe(false);
   });
@@ -284,7 +292,6 @@ describe('updateOccurrence: só este', () => {
       single.id,
       { patch: { title: 'Outro' }, rule: null },
       'following',
-      NO_DATA,
     );
     expect(updated).toMatchObject({ title: 'Outro', occurrence: null });
   });
@@ -293,12 +300,7 @@ describe('updateOccurrence: só este', () => {
     const all = await sixMonWed();
     await events.softDelete(all[0]!.id);
     expect(
-      await series.updateOccurrence(
-        all[0]!.id,
-        { patch: { title: 'X' }, rule: null },
-        'this',
-        NO_DATA,
-      ),
+      await series.updateOccurrence(all[0]!.id, { patch: { title: 'X' }, rule: null }, 'this'),
     ).toBeNull();
   });
 });
@@ -319,7 +321,6 @@ describe('updateOccurrence: este e os próximos', () => {
         rule: { ...MON_WED, end: { kind: 'count', count: 4 } },
       },
       'following',
-      NO_DATA,
     );
 
     // Mesmo evento (o que estiver ligado a ele continua), agora primeiro da série nova.
@@ -352,6 +353,7 @@ describe('updateOccurrence: este e os próximos', () => {
     const all = await sixMonWed();
     const [, , edited, wed16, mon21] = all;
     await events.setStatus(wed16!.id, 'completed');
+    withModuleData = [mon21!.id];
 
     await series.updateOccurrence(
       edited!.id,
@@ -364,7 +366,6 @@ describe('updateOccurrence: este e os próximos', () => {
         rule: { ...MON_WED, end: { kind: 'count', count: 4 } },
       },
       'following',
-      dataIn(mon21!.id),
     );
 
     expect(await agendaText()).toEqual([
@@ -384,17 +385,11 @@ describe('updateOccurrence: este e os próximos', () => {
 
   it('"Não repete": este fica avulso, os próximos saem (os com dados ficam, avulsos)', async () => {
     const all = await sixMonWed();
-    await series.updateOccurrence(
-      all[3]!.id,
-      { patch: { title: 'Editado' }, rule: null },
-      'this',
-      NO_DATA,
-    );
+    await series.updateOccurrence(all[3]!.id, { patch: { title: 'Editado' }, rule: null }, 'this');
     const updated = await series.updateOccurrence(
       all[2]!.id,
       { patch: { title: 'Último' }, rule: null },
       'following',
-      NO_DATA,
     );
     expect(updated).toMatchObject({ title: 'Último', occurrence: null });
     expect(await agendaText()).toEqual([
@@ -413,7 +408,6 @@ describe('updateOccurrence: este e os próximos', () => {
       all[0]!.id,
       { patch: { title: 'Novo' }, rule: { ...MON_WED, end: { kind: 'count', count: 6 } } },
       'following',
-      NO_DATA,
     );
     expect(await series.getById(oldSeriesId)).toBeNull();
     expect((await agendaText()).every((line) => line.endsWith('Novo'))).toBe(true);
@@ -431,7 +425,6 @@ describe('updateOccurrence: este e os próximos', () => {
           rule: { frequency: 'weekly', weekdays: [], end: { kind: 'never' } },
         },
         'following',
-        NO_DATA,
       ),
     );
     expect(isAppError(error, 'validation')).toBe(true);
@@ -458,7 +451,6 @@ describe('updateOccurrence: este e os próximos', () => {
         },
       },
       'following',
-      NO_DATA,
     );
     expect(await seriesRow(updated!.occurrence!.seriesId)).toMatchObject({ month_day: 31 });
     // 30/4 fica além das 8 semanas da série nova: a agenda navega até lá.
@@ -475,7 +467,7 @@ describe('updateOccurrence: este e os próximos', () => {
 describe('deleteOccurrence', () => {
   it('só este: os outros ficam e ele não volta', async () => {
     const all = await sixMonWed();
-    expect(await series.deleteOccurrence(all[2]!.id, 'this', NO_DATA)).toBe(true);
+    expect(await series.deleteOccurrence(all[2]!.id, 'this')).toBe(true);
     harness.clock.advance(60 * DAY);
     await series.materializeUntil(local(2027, 6, 1));
     expect(await agendaText()).toHaveLength(5);
@@ -485,7 +477,7 @@ describe('deleteOccurrence', () => {
   it('este e os próximos: a série termina antes dele; os com dados ficam', async () => {
     const all = await sixMonWed();
     await events.setStatus(all[4]!.id, 'skipped');
-    expect(await series.deleteOccurrence(all[2]!.id, 'following', NO_DATA)).toBe(true);
+    expect(await series.deleteOccurrence(all[2]!.id, 'following')).toBe(true);
     expect(await agendaText()).toEqual([
       '2026-12-07 18 Treino A',
       '2026-12-09 18 Treino A',
@@ -498,7 +490,7 @@ describe('deleteOccurrence', () => {
 
   it('a partir da primeira: a série é excluída', async () => {
     const all = await sixMonWed();
-    await series.deleteOccurrence(all[0]!.id, 'following', NO_DATA);
+    await series.deleteOccurrence(all[0]!.id, 'following');
     expect(await agendaText()).toEqual([]);
     expect(await series.getById(all[0]!.occurrence!.seriesId)).toBeNull();
   });
@@ -506,6 +498,55 @@ describe('deleteOccurrence', () => {
   it('evento que não existe: false', async () => {
     const all = await sixMonWed();
     await events.softDelete(all[0]!.id);
-    expect(await series.deleteOccurrence(all[0]!.id, 'following', NO_DATA)).toBe(false);
+    expect(await series.deleteOccurrence(all[0]!.id, 'following')).toBe(false);
+  });
+});
+
+describe('ganchos dos módulos', () => {
+  it('occurrencesCreated recebe só as repetições realmente criadas, por série', async () => {
+    const first = await series.create(input(local(2026, 12, 7, 18)), {
+      ...MON_WED,
+      end: { kind: 'count', count: 6 },
+    });
+    const id = first.occurrence!.seriesId;
+    expect(created).toEqual([{ seriesId: id, count: 6 }]);
+    // Nada novo para criar: o gancho não é chamado.
+    harness.clock.advance(60 * DAY);
+    await series.materializeUntil();
+    expect(created).toHaveLength(1);
+  });
+
+  it('attach roda antes das repetições; erro nele desfaz tudo', async () => {
+    const order: string[] = [];
+    const service = createEventSeriesService(
+      { ...harness.deps, db: harness.handle.db },
+      {
+        occurrencesCreated: async () => {
+          order.push('occurrences');
+        },
+        hasData: async () => new Set(),
+      },
+    );
+    await service.create(input(local(2026, 12, 7, 18)), MON_WED, async () => {
+      order.push('attach');
+    });
+    expect(order).toEqual(['attach', 'occurrences']);
+
+    await expect(
+      service.create(input(local(2026, 12, 8, 18)), MON_WED, async () => {
+        throw new Error('tópico sumiu');
+      }),
+    ).rejects.toThrow('tópico sumiu');
+    expect(await countRows('event_series')).toBe(1);
+  });
+
+  it('moduleUpdate que muda algo faz de "Só este" uma exceção', async () => {
+    const all = await sixMonWed();
+    const updated = await series.updateOccurrence(
+      all[1]!.id,
+      { patch: {}, rule: null, moduleUpdate: async () => true },
+      'this',
+    );
+    expect(updated?.occurrence?.exception).toBe(true);
   });
 });

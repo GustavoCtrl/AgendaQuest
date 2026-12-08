@@ -49,6 +49,8 @@ export interface ModuleEventForm {
   readonly section: ((attempted: boolean) => ReactNode) | null;
   /** false = os campos extras ainda não deixam salvar. */
   readonly valid: boolean;
+  /** Na edição: os campos extras mudaram (ex.: outro tópico). Conta como alteração a salvar. */
+  readonly changed: boolean;
   /** Título usado se o campo ficar vazio (aparece como exemplo no campo). null = obrigatório. */
   readonly titleFallback: string | null;
   /** Grava o evento novo. Lança ValidationError se o banco recusar. */

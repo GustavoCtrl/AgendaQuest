@@ -83,9 +83,27 @@ export function useStudyBlockForm(editing: AgendaEvent | null): ModuleEventForm 
             />
           ),
     valid: target.topic !== null,
+    // Edição: o tópico escolhido difere do que veio do banco.
+    changed: ready !== null && chosen !== null && chosen.topic?.id !== ready.target.topic?.id,
     titleFallback: studyBlockTitle(target),
-    create: (draft) => blocks.create(draftToNewEvent(draft, STUDY_BLOCK), topicIdOrThrow()),
-    // Blocos de estudo ainda não se repetem (parte 9c): o escopo não se aplica.
-    update: (event, draft) => blocks.update(event.id, draftToPatch(draft), topicIdOrThrow()),
+    // Com repetição: série com o tópico; cada repetição nasce com a sua sessão.
+    create: (draft) =>
+      draft.recurrence === null
+        ? blocks.create(draftToNewEvent(draft, STUDY_BLOCK), topicIdOrThrow())
+        : blocks.createSeries(
+            draftToNewEvent(draft, STUDY_BLOCK),
+            draft.recurrence,
+            topicIdOrThrow(),
+          ),
+    update: (event, draft, scope) =>
+      event.occurrence === null
+        ? blocks.update(event.id, draftToPatch(draft), topicIdOrThrow())
+        : blocks.updateOccurrence(
+            event.id,
+            draftToPatch(draft),
+            draft.recurrence,
+            topicIdOrThrow(),
+            scope,
+          ),
   };
 }

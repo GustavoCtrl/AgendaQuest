@@ -6,6 +6,7 @@ import type { EpochMs } from '@/core/types/primitives';
 import type { StudyCaptureDraft } from '@/modules/study/studyCapture';
 import { EMPTY_CAPTURE } from '@/modules/study/studyCapture';
 import type { StudyBlockService } from '@/modules/study/studyBlocks';
+import { seriesModuleHooks } from '@/modules/seriesHooks';
 import { createStudyBlockService } from '@/modules/study/studyBlocks';
 import type { StudySessionRepository } from '@/modules/study/studySessionRepository';
 import {
@@ -36,7 +37,7 @@ beforeEach(async () => {
   harness = await createRepositoryHarness();
   // O serviço precisa de transação: usa o banco direto (o gravador só repassa comandos).
   const deps = { ...harness.deps, db: harness.handle.db };
-  blocks = createStudyBlockService(deps);
+  blocks = createStudyBlockService(deps, seriesModuleHooks);
   sessions = createStudySessionRepository(harness.deps);
   events = createEventRepository(harness.deps);
   topics = createStudyTopicRepository(harness.deps);
@@ -216,7 +217,10 @@ describe('cronômetro', () => {
     const event = await blocks.create(blockFields(), limits.id);
     await blocks.startTimer(event.id);
     harness.clock.advance(45_000);
-    const reopened = createStudyBlockService({ ...harness.deps, db: harness.handle.db });
+    const reopened = createStudyBlockService(
+      { ...harness.deps, db: harness.handle.db },
+      seriesModuleHooks,
+    );
     expect((await reopened.pauseTimer(event.id))?.session.durationSec).toBe(45);
   });
 

@@ -4,16 +4,10 @@ import { useEventRepository } from '@/core/agenda/useEventRepository';
 import { useEventSeriesService } from '@/core/agenda/useEventSeriesService';
 import type { ModuleEventForm } from '@/core/modules/types';
 
-import { occurrenceHasData } from './occurrenceData';
 import { useStudyBlockForm } from './study/useStudyBlockForm';
 
 function isStudyBlock({ moduleType, kind }: ModuleKind): boolean {
   return moduleType === 'study' && kind === 'study_block';
-}
-
-/** Tipos em que "Repetir" aparece. Bloco de estudo recorrente chega na parte 9c. */
-export function acceptsRecurrence(moduleKind: ModuleKind): boolean {
-  return !isStudyBlock(moduleKind);
 }
 
 /**
@@ -39,6 +33,7 @@ export function useModuleEventForm(
     retry: () => undefined,
     section: null,
     valid: true,
+    changed: false,
     titleFallback: null,
     // Com repetição: cria a série e as repetições; devolve a primeira.
     create: (draft) =>
@@ -54,7 +49,6 @@ export function useModuleEventForm(
             event.id,
             { patch: draftToPatch(draft), rule: draft.recurrence },
             scope,
-            occurrenceHasData,
           ),
   };
 }

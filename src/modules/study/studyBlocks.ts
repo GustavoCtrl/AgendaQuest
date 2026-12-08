@@ -1,11 +1,15 @@
 import type { EventPatch, EventRepository, NewEventInput } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
+import type { SeriesModuleHooks, SeriesScope } from '@/core/agenda/eventSeries';
+import { createEventSeriesService } from '@/core/agenda/eventSeries';
+import type { RecurrenceRule } from '@/core/agenda/recurrence';
 import type { AgendaEvent, EventId } from '@/core/agenda/types';
 import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { ValidationError } from '@/core/errors';
 
 import type { StudySessionRepository } from './studySessionRepository';
+import { attachStudySeries } from './studySeries';
 import { createStudySessionRepository } from './studySessionRepository';
 import { createStudySubjectRepository } from './subjectRepository';
 import type { StudyCaptureDraft } from './studyCapture';
@@ -61,6 +65,27 @@ export interface StudyBlockService {
    * Lança ValidationError: campos do evento, ou topicId/locked se a sessão já foi concluída.
    */
   update(eventId: EventId, patch: EventPatch, topicId: StudyTopicId): Promise<AgendaEvent | null>;
+  /**
+   * Bloco recorrente: a série guarda o tópico e cada repetição nasce com a sua sessão. Devolve a
+   * primeira repetição. Lança ValidationError (evento, regra, topicId).
+   */
+  createSeries(
+    event: NewStudyBlockEvent,
+    rule: RecurrenceRule,
+    topicId: StudyTopicId,
+  ): Promise<AgendaEvent>;
+  /**
+   * Edita uma repetição: 'this' muda só ela (tópico incluído); 'following' começa uma série nova
+   * a partir dela com `rule` e o tópico escolhido (null = deixa de repetir). null = não existe.
+   * Lança ValidationError como update.
+   */
+  updateOccurrence(
+    eventId: EventId,
+    patch: EventPatch,
+    rule: RecurrenceRule | null,
+    topicId: StudyTopicId,
+    scope: SeriesScope,
+  ): Promise<AgendaEvent | null>;
   /** Sessão e alvo do bloco; null = o evento não tem sessão de estudo. */
   details(eventId: EventId): Promise<StudyBlockDetails | null>;
   /**
@@ -96,8 +121,28 @@ export interface StudyBlockService {
 
 export function createStudyBlockService(
   deps: RepositoryDependencies & { readonly db: SqlDatabase },
+  seriesHooks: SeriesModuleHooks,
 ): StudyBlockService {
   const { db } = deps;
+  const series = createEventSeriesService(deps, seriesHooks);
+
+  /**
+   * Troca o tópico da sessão do bloco, se mudou. Devolve se trocou. Lança ValidationError
+   * (topicId/locked) se a sessão já foi concluída.
+   */
+  async function changeTopic(
+    scoped: RepositoryDependencies,
+    eventId: EventId,
+    topicId: StudyTopicId,
+  ): Promise<boolean> {
+    const sessions = createStudySessionRepository(scoped);
+    const session = await sessions.getByEventId(eventId);
+    if (session === null || session.topicId === topicId) return false;
+    if ((await sessions.changeTopic(eventId, topicId)) === null) {
+      throw new ValidationError([{ field: 'topicId', rule: 'locked' }]);
+    }
+    return true;
+  }
 
   /** Roda `work` numa transação com o evento e a sessão atuais; null se algum não existe. */
   function withBlock<T>(
@@ -146,15 +191,30 @@ export function createStudyBlockService(
         const scoped = { ...deps, db: tx };
         const updated = await createEventRepository(scoped).update(eventId, patch);
         if (updated === null) return null;
-
-        const sessions = createStudySessionRepository(scoped);
-        const session = await sessions.getByEventId(eventId);
-        if (session === null || session.topicId === topicId) return updated;
-        if ((await sessions.changeTopic(eventId, topicId)) === null) {
-          throw new ValidationError([{ field: 'topicId', rule: 'locked' }]);
-        }
+        await changeTopic(scoped, eventId, topicId);
         return updated;
       });
+    },
+
+    createSeries(event, rule, topicId) {
+      return series.create(
+        { ...event, moduleType: 'study', kind: 'study_block' },
+        rule,
+        (scoped, created) => attachStudySeries(scoped, created.id, topicId),
+      );
+    },
+
+    updateOccurrence(eventId, patch, rule, topicId, scope) {
+      return series.updateOccurrence(
+        eventId,
+        {
+          patch,
+          rule,
+          moduleUpdate: (scoped, id) => changeTopic(scoped, id, topicId),
+          attach: (scoped, created) => attachStudySeries(scoped, created.id, topicId),
+        },
+        scope,
+      );
     },
 
     async details(eventId) {

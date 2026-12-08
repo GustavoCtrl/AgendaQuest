@@ -17,8 +17,7 @@ import { useAgendaEvent } from '@/core/agenda/useAgendaEvent';
 import { useEventSeries } from '@/core/agenda/useEventSeries';
 import { useEventSeriesService } from '@/core/agenda/useEventSeriesService';
 import { NEW_EVENT_TYPES } from '@/core/modules/registry';
-import { acceptsRecurrence, useModuleEventForm } from '@/modules/eventForms';
-import { occurrenceHasData } from '@/modules/occurrenceData';
+import { useModuleEventForm } from '@/modules/eventForms';
 
 /**
  * Editar evento: modal aberto pelo botão "Editar" do Modo Foco. Módulo e tipo não mudam (spec do
@@ -59,7 +58,7 @@ export default function EditEventScreen() {
   async function update(draft: EventDraft): Promise<'saved' | 'cancelled'> {
     let scope: SeriesScope = 'this';
     if (initialRule !== null) {
-      const question = scopeQuestion(initialDraft, draft, initialRule);
+      const question = scopeQuestion(initialDraft, draft, initialRule, moduleForm.changed);
       // Nada mudou: não há o que perguntar nem gravar.
       if (question === null) {
         router.back();
@@ -85,7 +84,7 @@ export default function EditEventScreen() {
       moduleKind={event}
       onSubmit={update}
       moduleForm={moduleForm}
-      allowRecurrence={initialRule !== null && acceptsRecurrence(event)}
+      allowRecurrence={initialRule !== null}
       footer={<DeleteButton event={event} recurring={initialRule !== null} />}
     />
   );
@@ -96,10 +95,11 @@ function scopeQuestion(
   initial: EventDraft,
   draft: EventDraft,
   initialRule: RecurrenceRule,
+  moduleChanged: boolean,
 ): SeriesScopeQuestion | null {
   if (draft.recurrence === null) return 'stop';
   if (!sameRule(draft.recurrence, initialRule)) return 'change-rule';
-  return sameEventFields(initial, draft) ? null : 'save';
+  return sameEventFields(initial, draft) && !moduleChanged ? null : 'save';
 }
 
 /**
@@ -123,7 +123,7 @@ function DeleteButton({
     setDeleting(true);
     try {
       // false = já tinha sido excluído: o resultado para a pessoa é o mesmo.
-      await series.deleteOccurrence(event.id, scope, occurrenceHasData);
+      await series.deleteOccurrence(event.id, scope);
       // Volta direto para a agenda: o Modo Foco embaixo mostraria um evento que não existe mais.
       router.dismissTo('/');
     } catch {
