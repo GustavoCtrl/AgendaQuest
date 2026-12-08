@@ -3,6 +3,8 @@ import { createEventRepository } from '@/core/agenda/eventRepository';
 import type { EventId } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
 import type { EpochMs } from '@/core/types/primitives';
+import type { StudyCaptureDraft } from '@/modules/study/studyCapture';
+import { EMPTY_CAPTURE } from '@/modules/study/studyCapture';
 import type { StudyBlockService } from '@/modules/study/studyBlocks';
 import { createStudyBlockService } from '@/modules/study/studyBlocks';
 import type { StudySessionRepository } from '@/modules/study/studySessionRepository';
@@ -10,6 +12,7 @@ import {
   createStudySessionRepository,
   STUDY_SESSION_COLUMN_NAMES,
 } from '@/modules/study/studySessionRepository';
+import { STUDY_SESSION_CONTENT_COLUMN_NAMES } from '@/modules/study/studySessionContentRepository';
 import { createStudySubjectRepository } from '@/modules/study/subjectRepository';
 import type { StudyTopicRepository } from '@/modules/study/topicRepository';
 import { createStudyTopicRepository } from '@/modules/study/topicRepository';
@@ -349,5 +352,135 @@ describe('histórico do tópico', () => {
     const event = await blocks.create(blockFields(), limits.id);
     await harness.handle.db.run('UPDATE study_topics SET deleted_at = 1 WHERE id = ?', [limits.id]);
     expect((await blocks.details(event.id))?.history).toBeNull();
+  });
+});
+
+describe('Captura Ativa e Concluir', () => {
+  const FULL: StudyCaptureDraft = {
+    blankSummary: 'Limite é o valor de que f se aproxima.\nNão precisa ser f(a).',
+    feynmanExplanation: 'É como chegar cada vez mais perto de uma porta sem atravessar.',
+    looksLike: 'Aproximação sucessiva',
+    whyExists: '   ',
+    whereBreaks: '',
+  };
+
+  it('STUDY_SESSION_CONTENT_COLUMN_NAMES corresponde ao schema', async () => {
+    const columns = await harness.handle.db.getAll<{ name: string }>(
+      'PRAGMA table_info(study_session_contents)',
+    );
+    expect(columns.map((column) => column.name)).toEqual([...STUDY_SESSION_CONTENT_COLUMN_NAMES]);
+  });
+
+  it('rascunho: nada escrito → null; salvar cria e depois substitui, texto como digitado', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    expect(await blocks.content(event.id)).toBeNull();
+
+    await blocks.saveDraft(event.id, { ...EMPTY_CAPTURE, blankSummary: ' primeira ' });
+    harness.clock.advance(1000);
+    const saved = await blocks.saveDraft(event.id, FULL);
+    expect(saved).toMatchObject({
+      blankSummary: FULL.blankSummary,
+      feynmanExplanation: FULL.feynmanExplanation,
+      // Âncora vazia ou só com espaços = não respondida.
+      anchors: { looksLike: 'Aproximação sucessiva', whyExists: null, whereBreaks: null },
+      updatedAt: harness.clock.now(),
+    });
+    expect(await blocks.content(event.id)).toEqual(saved);
+  });
+
+  it('rascunho de evento excluído → null', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await events.softDelete(event.id);
+    expect(await blocks.saveDraft(event.id, FULL)).toBeNull();
+  });
+
+  it('Concluir sem cronômetro grava a duração planejada marcada (planejado)', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    const done = await blocks.conclude(event.id, FULL);
+    expect(done?.event.status).toBe('completed');
+    expect(done?.session).toMatchObject({
+      studiedAt: harness.clock.now(),
+      durationSec: 3600,
+      durationIsPlanned: true,
+      timerStartedAt: null,
+    });
+    expect((await blocks.content(event.id))?.blankSummary).toBe(FULL.blankSummary);
+  });
+
+  it('Concluir com o cronômetro rodando para e grava o tempo medido', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(25 * 60_000);
+    const done = await blocks.conclude(event.id, FULL);
+    expect(done?.session).toMatchObject({
+      durationSec: 1500,
+      durationIsPlanned: false,
+      timerStartedAt: null,
+    });
+  });
+
+  it('Concluir sem Resumo ou Feynman é recusado e nada muda', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    const issues = await issuesOf(blocks.conclude(event.id, { ...FULL, feynmanExplanation: ' ' }));
+    expect(issues).toEqual([{ field: 'feynmanExplanation', rule: 'required' }]);
+    expect((await events.getById(event.id))?.status).toBe('scheduled');
+    expect(await blocks.content(event.id)).toBeNull();
+  });
+
+  it('bloco concluído: não conclui de novo, não muda o rascunho, não inicia', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.conclude(event.id, FULL);
+    const locked = [{ field: 'status', rule: 'locked' }];
+    expect(await issuesOf(blocks.conclude(event.id, FULL))).toEqual(locked);
+    expect(await issuesOf(blocks.saveDraft(event.id, EMPTY_CAPTURE))).toEqual(locked);
+    expect(await issuesOf(blocks.startTimer(event.id))).toEqual(locked);
+    expect((await blocks.content(event.id))?.blankSummary).toBe(FULL.blankSummary);
+  });
+
+  it('bloco pulado não conclui', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.skip(event.id);
+    expect(await issuesOf(blocks.conclude(event.id, FULL))).toEqual([
+      { field: 'status', rule: 'locked' },
+    ]);
+  });
+
+  it('Reabrir concluído sem cronômetro: tira a duração planejada, volta a agendado, textos ficam', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.conclude(event.id, FULL);
+    const reopened = await blocks.reopen(event.id);
+    expect(reopened?.event.status).toBe('scheduled');
+    expect(reopened?.session).toMatchObject({
+      studiedAt: null,
+      durationSec: 0,
+      durationIsPlanned: false,
+    });
+    expect((await blocks.content(event.id))?.feynmanExplanation).toBe(FULL.feynmanExplanation);
+    // Volta a ser editável: rascunho e tópico.
+    await blocks.saveDraft(event.id, { ...FULL, blankSummary: 'corrigido' });
+    await blocks.update(event.id, {}, derivatives.id);
+    expect((await sessions.getByEventId(event.id))?.topicId).toBe(derivatives.id);
+  });
+
+  it('Reabrir concluído com tempo medido: mantém o tempo e volta a em andamento', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(60_000);
+    await blocks.conclude(event.id, FULL);
+    const reopened = await blocks.reopen(event.id);
+    expect(reopened?.event.status).toBe('in_progress');
+    expect(reopened?.session).toMatchObject({ studiedAt: null, durationSec: 60 });
+  });
+
+  it('concluir entra no histórico do tópico de outro bloco; reabrir tira', async () => {
+    const first = await blocks.create(blockFields(), limits.id);
+    const second = await blocks.create(blockFields(), limits.id);
+    await blocks.conclude(first.id, FULL);
+    expect((await blocks.details(second.id))?.history).toEqual({
+      count: 1,
+      lastStudiedAt: harness.clock.now(),
+    });
+    await blocks.reopen(first.id);
+    expect((await blocks.details(second.id))?.history?.count).toBe(0);
   });
 });

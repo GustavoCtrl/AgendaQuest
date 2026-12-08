@@ -9,6 +9,9 @@ import type { FocusPanelProps } from '@/core/modules/types';
 import type { EpochMs } from '@/core/types/primitives';
 
 import type { StudyBlockDetails, StudyBlockState } from './studyBlocks';
+import { StudyCapture, StudyCaptureView } from './StudyCaptureFields';
+import type { StudyCaptureDraft } from './studyCapture';
+import { captureIssues, draftFromContent } from './studyCapture';
 import {
   elapsedSec,
   formatMinutes,
@@ -17,6 +20,7 @@ import {
   timerPhase,
   topicHistoryText,
 } from './studyTimer';
+import { useDraftAutosave } from './useDraftAutosave';
 import { useStudyBlockService } from './useStudyRepositories';
 
 type LoadState =
@@ -26,6 +30,8 @@ type LoadState =
       readonly details: StudyBlockDetails;
       /** Texto do histórico, montado ao carregar ("última em 2 de dez." depende do ano atual). */
       readonly historyText: string | null;
+      /** Textos da Captura Ativa como estão na tela (o autosave grava em seguida). */
+      readonly draft: StudyCaptureDraft;
     }
   | { readonly status: 'error' };
 
@@ -34,8 +40,9 @@ const TICK_MS = 1000;
 
 /**
  * Painel do bloco de estudo no Modo Foco (spec 3.1): disciplina e tópico, histórico leve do tópico,
- * cronômetro Iniciar/Pausar/Retomar e Pular/Reabrir. O tempo é calculado a partir de instantes
- * gravados, então continua certo se o app for fechado com o cronômetro rodando.
+ * cronômetro Iniciar/Pausar/Retomar, Captura Ativa (Resumo em Branco, Feynman, âncoras) com
+ * autosave, e Concluir/Pular/Reabrir. O tempo é calculado a partir de instantes gravados, então
+ * continua certo se o app for fechado com o cronômetro rodando.
  */
 export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
   const service = useStudyBlockService();
@@ -45,6 +52,8 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
     null,
   );
   const [notice, setNotice] = useState<string | null>(null);
+  /** Já tentou concluir: mostra os campos obrigatórios vazios. */
+  const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   /** Trava imediata contra toque duplo (o estado só muda no próximo render). */
   const busyRef = useRef(false);
@@ -52,10 +61,14 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
   const key = `${event.id}#${attempt}`;
   const state: LoadState = loaded?.key === key ? loaded.state : { status: 'loading' };
 
+  const autosave = useDraftAutosave(async (draft: StudyCaptureDraft) => {
+    await service.saveDraft(event.id, draft);
+  });
+
   useEffect(() => {
     let active = true;
-    service.details(event.id).then(
-      (details) => {
+    Promise.all([service.details(event.id), service.content(event.id)]).then(
+      ([details, content]) => {
         if (!active) return;
         if (details === null) {
           setLoaded({ key, state: { status: 'error' } });
@@ -64,7 +77,8 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
         const { history } = details;
         const historyText =
           history === null ? null : topicHistoryText(history, Date.now() as EpochMs);
-        setLoaded({ key, state: { status: 'ready', details, historyText } });
+        const draft = draftFromContent(content);
+        setLoaded({ key, state: { status: 'ready', details, historyText, draft } });
       },
       () => {
         if (active) setLoaded({ key, state: { status: 'error' } });
@@ -74,6 +88,16 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
       active = false;
     };
   }, [service, event.id, key]);
+
+  /** O texto mudou: mostra na hora e grava depois de uma pausa na digitação. */
+  function changeDraft(draft: StudyCaptureDraft) {
+    setLoaded((previous) =>
+      previous?.state.status === 'ready'
+        ? { ...previous, state: { ...previous.state, draft } }
+        : previous,
+    );
+    autosave.change(draft);
+  }
 
   /** Grava uma ação e mostra o evento e a sessão como ficaram no banco. */
   async function run<R extends StudyBlockState>(
@@ -104,7 +128,10 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
       onEventChange(result.event);
       after?.(result);
     } catch (error) {
-      if (isAppError(error, 'validation')) {
+      if (
+        isAppError(error, 'validation') &&
+        error.issues.some((issue) => issue.field === 'status')
+      ) {
         Alert.alert('Este bloco já foi encerrado', 'Reabra o bloco para estudar de novo.');
         setAttempt((n) => n + 1);
       } else {
@@ -125,6 +152,21 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
     );
   }
 
+  /** Concluir: exige Resumo em Branco e Feynman; grava o texto final junto com a conclusão. */
+  function conclude(draft: StudyCaptureDraft) {
+    if (captureIssues(draft).length > 0) {
+      setAttempted(true);
+      return;
+    }
+    void run(
+      async () => {
+        await autosave.settle();
+        return service.conclude(event.id, draft);
+      },
+      () => setAttempted(false),
+    );
+  }
+
   if (state.status === 'loading') {
     return <ActivityIndicator color={colors.textMuted} style={styles.loading} />;
   }
@@ -137,20 +179,30 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
     );
   }
 
-  const { details } = state;
+  const { details, draft } = state;
   const open = event.status === 'scheduled' || event.status === 'in_progress';
+  const concluded = details.session.studiedAt !== null;
   const phase = timerPhase(details.session);
+  const missing = new Set(
+    attempted ? captureIssues(draft).map((issue) => issue.field as keyof StudyCaptureDraft) : [],
+  );
 
   return (
     <View style={styles.panel}>
       <TopicHeader event={event} details={details} historyText={state.historyText} />
 
       <View style={styles.timerBox}>
-        <Stopwatch details={details} />
-        <Text style={styles.muted}>
-          Planejado: {formatMinutes((event.endAt - event.startAt) / MS_PER_MIN)}
-        </Text>
-        {open ? (
+        {concluded ? (
+          <StudiedTime details={details} />
+        ) : (
+          <>
+            <Stopwatch details={details} />
+            <Text style={styles.muted}>
+              Planejado: {formatMinutes((event.endAt - event.startAt) / MS_PER_MIN)}
+            </Text>
+          </>
+        )}
+        {open && !concluded ? (
           <ActionButton
             label={TIMER_BUTTON_LABEL[phase]}
             primary
@@ -163,25 +215,40 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
         {notice !== null ? <Text style={styles.notice}>{notice}</Text> : null}
       </View>
 
-      {open ? (
+      {open && !concluded ? (
         <>
-          <View style={styles.upcoming}>
-            <Text style={styles.muted}>
-              O Resumo em Branco, a Explicação Feynman e o Concluir chegam na próxima parte.
-            </Text>
-          </View>
-          <ActionButton
-            label="Pular"
+          <StudyCapture
+            draft={draft}
+            onChange={changeDraft}
+            missing={missing}
+            autosave={autosave.status}
             disabled={busy}
-            onPress={() => void run(() => service.skip(event.id))}
           />
+          <View style={styles.actions}>
+            <ActionButton
+              label="Concluir"
+              primary
+              grow
+              disabled={busy}
+              onPress={() => conclude(draft)}
+            />
+            <ActionButton
+              label="Pular"
+              grow
+              disabled={busy}
+              onPress={() => void run(() => service.skip(event.id))}
+            />
+          </View>
         </>
       ) : (
-        <ActionButton
-          label="Reabrir"
-          disabled={busy}
-          onPress={() => void run(() => service.reopen(event.id))}
-        />
+        <>
+          {concluded ? <StudyCaptureView draft={draft} /> : null}
+          <ActionButton
+            label="Reabrir"
+            disabled={busy}
+            onPress={() => void run(() => service.reopen(event.id))}
+          />
+        </>
       )}
     </View>
   );
@@ -215,6 +282,22 @@ function TopicHeader({
   );
 }
 
+/** Tempo de um bloco concluído; sem cronômetro, a duração planejada marcada "(planejado)". */
+function StudiedTime({ details }: { readonly details: StudyBlockDetails }) {
+  const { durationSec, durationIsPlanned } = details.session;
+  const text = durationIsPlanned ? formatMinutes(durationSec / 60) : formatStopwatch(durationSec);
+  return (
+    <View>
+      <Text style={styles.stopwatch} accessibilityLabel={`Tempo estudado: ${text}`}>
+        {text}
+      </Text>
+      <Text style={styles.muted}>
+        {durationIsPlanned ? 'Tempo estudado (planejado)' : 'Tempo estudado'}
+      </Text>
+    </View>
+  );
+}
+
 /** Tempo estudado; enquanto roda, redesenha a cada segundo a partir do instante gravado. */
 function Stopwatch({ details }: { readonly details: StudyBlockDetails }) {
   const { session } = details;
@@ -243,11 +326,14 @@ function Stopwatch({ details }: { readonly details: StudyBlockDetails }) {
 function ActionButton({
   label,
   primary = false,
+  grow = false,
   disabled = false,
   onPress,
 }: {
   readonly label: string;
   readonly primary?: boolean;
+  /** Divide a linha com outros botões. */
+  readonly grow?: boolean;
   readonly disabled?: boolean;
   readonly onPress: () => void;
 }) {
@@ -259,6 +345,7 @@ function ActionButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        grow && styles.grow,
         primary ? styles.primary : styles.secondary,
         (pressed || disabled) && styles.dimmed,
       ]}
@@ -323,11 +410,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.textMuted,
   },
-  upcoming: {
-    padding: spacing.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+  actions: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  grow: {
+    flex: 1,
   },
   button: {
     alignItems: 'center',

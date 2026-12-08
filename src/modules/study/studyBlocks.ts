@@ -8,9 +8,19 @@ import { ValidationError } from '@/core/errors';
 import type { StudySessionRepository } from './studySessionRepository';
 import { createStudySessionRepository } from './studySessionRepository';
 import { createStudySubjectRepository } from './subjectRepository';
+import type { StudyCaptureDraft } from './studyCapture';
+import { captureIssues } from './studyCapture';
+import type { StudySessionContentRepository } from './studySessionContentRepository';
+import { createStudySessionContentRepository } from './studySessionContentRepository';
 import type { TopicHistory } from './studyTimer';
 import { createStudyTopicRepository } from './topicRepository';
-import type { StudySession, StudySubject, StudyTopic, StudyTopicId } from './types';
+import type {
+  StudySession,
+  StudySessionContent,
+  StudySubject,
+  StudyTopic,
+  StudyTopicId,
+} from './types';
 
 /** Disciplina e tópico de um bloco de estudo. */
 export interface StudyTarget {
@@ -64,9 +74,24 @@ export interface StudyBlockService {
   /** Pular: pausa o cronômetro (o tempo fica guardado) e marca o evento como pulado. */
   skip(eventId: EventId): Promise<StudyBlockState | null>;
   /**
-   * Reabrir um bloco pulado: volta a "em andamento" se já tem tempo estudado, senão a "agendado".
+   * Reabrir um bloco pulado ou concluído: volta a "em andamento" se tem tempo cronometrado, senão a
+   * "agendado". Concluído: desfaz a conclusão (a duração planejada sai; os textos ficam).
    */
   reopen(eventId: EventId): Promise<StudyBlockState | null>;
+  /** Resumo, Feynman e âncoras gravados (null = nada escrito). Lido só ao abrir o bloco. */
+  content(eventId: EventId): Promise<StudySessionContent | null>;
+  /**
+   * Autosave do rascunho. null = o bloco não existe mais. Lança ValidationError (status/locked) se
+   * o bloco já foi concluído: o texto concluído só muda depois de Reabrir.
+   */
+  saveDraft(eventId: EventId, draft: StudyCaptureDraft): Promise<StudySessionContent | null>;
+  /**
+   * Concluir numa transação: grava os textos, para o cronômetro, marca a sessão como estudada
+   * (sem tempo cronometrado vale a duração planejada do evento) e o evento como concluído.
+   * Lança ValidationError: blankSummary/feynmanExplanation required, ou status/locked se o bloco
+   * não está aberto.
+   */
+  conclude(eventId: EventId, draft: StudyCaptureDraft): Promise<StudyBlockState | null>;
 }
 
 export function createStudyBlockService(
@@ -82,6 +107,7 @@ export function createStudyBlockService(
       readonly session: StudySession;
       readonly events: EventRepository;
       readonly sessions: StudySessionRepository;
+      readonly contents: StudySessionContentRepository;
     }) => Promise<T>,
   ): Promise<T | null> {
     return db.transaction(async (tx) => {
@@ -91,7 +117,8 @@ export function createStudyBlockService(
       const event = await events.getById(eventId);
       const session = event === null ? null : await sessions.getByEventId(eventId);
       if (event === null || session === null) return null;
-      return work({ event, session, events, sessions });
+      const contents = createStudySessionContentRepository(scoped);
+      return work({ event, session, events, sessions, contents });
     });
   }
 
@@ -173,9 +200,42 @@ export function createStudyBlockService(
     },
 
     reopen(eventId) {
-      return withBlock(eventId, async ({ session, events }) => {
-        const status = session.durationSec > 0 ? 'in_progress' : 'scheduled';
-        return state(await events.setStatus(eventId, status), session);
+      return withBlock(eventId, async ({ session, events, sessions }) => {
+        const current = session.studiedAt === null ? session : await sessions.unconclude(eventId);
+        if (current === null) return null;
+        const status = current.durationSec > 0 ? 'in_progress' : 'scheduled';
+        return state(await events.setStatus(eventId, status), current);
+      });
+    },
+
+    async content(eventId) {
+      const session = await createStudySessionRepository(deps).getByEventId(eventId);
+      return session === null ? null : createStudySessionContentRepository(deps).get(session.id);
+    },
+
+    saveDraft(eventId, draft) {
+      return withBlock(eventId, async ({ session, contents }) => {
+        if (session.studiedAt !== null) {
+          throw new ValidationError([{ field: 'status', rule: 'locked' }]);
+        }
+        return contents.save(session.id, draft);
+      });
+    },
+
+    conclude(eventId, draft) {
+      return withBlock(eventId, async ({ event, session, events, sessions, contents }) => {
+        const open = event.status === 'scheduled' || event.status === 'in_progress';
+        if (!open || session.studiedAt !== null) {
+          throw new ValidationError([{ field: 'status', rule: 'locked' }]);
+        }
+        const issues = captureIssues(draft);
+        if (issues.length > 0) throw new ValidationError(issues);
+
+        await contents.save(session.id, draft);
+        await sessions.pauseTimer(eventId);
+        const plannedSec = (event.endAt - event.startAt) / 1000;
+        const concluded = await sessions.conclude(eventId, plannedSec);
+        return state(await events.setStatus(eventId, 'completed'), concluded);
       });
     },
   };

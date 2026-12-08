@@ -104,6 +104,17 @@ export interface StudySessionRepository {
   pauseOtherTimers(eventId: EventId): Promise<readonly string[]>;
   /** Sessões concluídas do tópico em eventos vivos, sem contar a do evento `exceptEventId`. */
   topicHistory(topicId: StudyTopicId, exceptEventId: EventId): Promise<TopicHistory>;
+  /**
+   * Marca a sessão como estudada agora (o cronômetro precisa estar parado). Sem tempo cronometrado,
+   * grava `plannedSec` com duration_is_planned = 1 ("(planejado)"). null = não existe, já
+   * concluída ou com o cronômetro rodando.
+   */
+  conclude(eventId: EventId, plannedSec: number): Promise<StudySession | null>;
+  /**
+   * Desfaz a conclusão (Reabrir): limpa studied_at; a duração planejada sai (não foi estudo
+   * medido), o tempo cronometrado fica. null = não existe ou não estava concluída.
+   */
+  unconclude(eventId: EventId): Promise<StudySession | null>;
 }
 
 export function createStudySessionRepository({
@@ -201,6 +212,31 @@ export function createStudySessionRepository({
       );
       for (const row of running) await pause(row.event_id as EventId);
       return running.flatMap((row) => (row.title === null ? [] : [row.title]));
+    },
+
+    async conclude(eventId, plannedSec) {
+      const now = clock.now();
+      // No SET, toda coluna à direita tem o valor de antes do UPDATE.
+      const result = await db.run(
+        `UPDATE ${TABLE} SET
+           duration_is_planned = CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END,
+           duration_sec = CASE WHEN duration_sec = 0 THEN ? ELSE duration_sec END,
+           studied_at = ?, updated_at = ?
+         WHERE event_id = ? AND studied_at IS NULL AND timer_started_at IS NULL`,
+        [Math.max(0, Math.round(plannedSec)), now, now, eventId],
+      );
+      return result.changes === 0 ? null : getByEventId(eventId);
+    },
+
+    async unconclude(eventId) {
+      const result = await db.run(
+        `UPDATE ${TABLE} SET
+           duration_sec = CASE WHEN duration_is_planned = 1 THEN 0 ELSE duration_sec END,
+           duration_is_planned = 0, studied_at = NULL, updated_at = ?
+         WHERE event_id = ? AND studied_at IS NOT NULL`,
+        [clock.now(), eventId],
+      );
+      return result.changes === 0 ? null : getByEventId(eventId);
     },
 
     async topicHistory(topicId, exceptEventId) {
