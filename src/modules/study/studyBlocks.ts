@@ -1,12 +1,14 @@
-import type { EventPatch, NewEventInput } from '@/core/agenda/eventRepository';
+import type { EventPatch, EventRepository, NewEventInput } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
 import type { AgendaEvent, EventId } from '@/core/agenda/types';
 import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { ValidationError } from '@/core/errors';
 
+import type { StudySessionRepository } from './studySessionRepository';
 import { createStudySessionRepository } from './studySessionRepository';
 import { createStudySubjectRepository } from './subjectRepository';
+import type { TopicHistory } from './studyTimer';
 import { createStudyTopicRepository } from './topicRepository';
 import type { StudySession, StudySubject, StudyTopic, StudyTopicId } from './types';
 
@@ -23,6 +25,19 @@ export interface StudyBlockDetails {
   readonly session: StudySession;
   /** null = o tópico (ou a disciplina) foi excluído depois. */
   readonly target: StudyTarget | null;
+  /** Sessões concluídas antes no mesmo tópico (null quando não há tópico). */
+  readonly history: TopicHistory | null;
+}
+
+/** Evento e sessão como ficaram no banco depois de uma ação do Modo Foco. */
+export interface StudyBlockState {
+  readonly event: AgendaEvent;
+  readonly session: StudySession;
+}
+
+export interface StartedStudyBlock extends StudyBlockState {
+  /** Títulos dos blocos cujo cronômetro foi pausado para este começar. */
+  readonly pausedTitles: readonly string[];
 }
 
 export interface StudyBlockService {
@@ -38,12 +53,52 @@ export interface StudyBlockService {
   update(eventId: EventId, patch: EventPatch, topicId: StudyTopicId): Promise<AgendaEvent | null>;
   /** Sessão e alvo do bloco; null = o evento não tem sessão de estudo. */
   details(eventId: EventId): Promise<StudyBlockDetails | null>;
+  /**
+   * Iniciar/Retomar: liga o cronômetro, pausa o de outro bloco (um por vez) e passa o evento para
+   * "em andamento". null = o evento (ou a sessão) não existe mais. Lança ValidationError
+   * (status/locked) se o bloco já foi concluído ou pulado.
+   */
+  startTimer(eventId: EventId): Promise<StartedStudyBlock | null>;
+  /** Pausar: soma o trecho em andamento ao tempo estudado. null = não existe mais. */
+  pauseTimer(eventId: EventId): Promise<StudyBlockState | null>;
+  /** Pular: pausa o cronômetro (o tempo fica guardado) e marca o evento como pulado. */
+  skip(eventId: EventId): Promise<StudyBlockState | null>;
+  /**
+   * Reabrir um bloco pulado: volta a "em andamento" se já tem tempo estudado, senão a "agendado".
+   */
+  reopen(eventId: EventId): Promise<StudyBlockState | null>;
 }
 
 export function createStudyBlockService(
   deps: RepositoryDependencies & { readonly db: SqlDatabase },
 ): StudyBlockService {
   const { db } = deps;
+
+  /** Roda `work` numa transação com o evento e a sessão atuais; null se algum não existe. */
+  function withBlock<T>(
+    eventId: EventId,
+    work: (block: {
+      readonly event: AgendaEvent;
+      readonly session: StudySession;
+      readonly events: EventRepository;
+      readonly sessions: StudySessionRepository;
+    }) => Promise<T>,
+  ): Promise<T | null> {
+    return db.transaction(async (tx) => {
+      const scoped = { ...deps, db: tx };
+      const events = createEventRepository(scoped);
+      const sessions = createStudySessionRepository(scoped);
+      const event = await events.getById(eventId);
+      const session = event === null ? null : await sessions.getByEventId(eventId);
+      if (event === null || session === null) return null;
+      return work({ event, session, events, sessions });
+    });
+  }
+
+  /** Estado final lido de volta; null se sumiu no meio (não acontece dentro da transação). */
+  function state(event: AgendaEvent | null, session: StudySession | null): StudyBlockState | null {
+    return event === null || session === null ? null : { event, session };
+  }
 
   return {
     create(event, topicId) {
@@ -78,12 +133,50 @@ export function createStudyBlockService(
     async details(eventId) {
       const session = await createStudySessionRepository(deps).getByEventId(eventId);
       if (session === null) return null;
-      if (session.topicId === null) return { session, target: null };
+      if (session.topicId === null) return { session, target: null, history: null };
 
       const topic = await createStudyTopicRepository(deps).getById(session.topicId);
       const subject =
         topic === null ? null : await createStudySubjectRepository(deps).getById(topic.subjectId);
-      return { session, target: topic === null || subject === null ? null : { subject, topic } };
+      const target = topic === null || subject === null ? null : { subject, topic };
+      const history =
+        target === null
+          ? null
+          : await createStudySessionRepository(deps).topicHistory(target.topic.id, eventId);
+      return { session, target, history };
+    },
+
+    startTimer(eventId) {
+      return withBlock(eventId, async ({ event, session, events, sessions }) => {
+        const closed = event.status === 'completed' || event.status === 'skipped';
+        if (closed || session.studiedAt !== null) {
+          throw new ValidationError([{ field: 'status', rule: 'locked' }]);
+        }
+        const pausedTitles = await sessions.pauseOtherTimers(eventId);
+        const started = await sessions.startTimer(eventId);
+        const result = state(await events.setStatus(eventId, 'in_progress'), started);
+        return result === null ? null : { ...result, pausedTitles };
+      });
+    },
+
+    pauseTimer(eventId) {
+      return withBlock(eventId, async ({ event, sessions }) =>
+        state(event, await sessions.pauseTimer(eventId)),
+      );
+    },
+
+    skip(eventId) {
+      return withBlock(eventId, async ({ events, sessions }) => {
+        const paused = await sessions.pauseTimer(eventId);
+        return state(await events.setStatus(eventId, 'skipped'), paused);
+      });
+    },
+
+    reopen(eventId) {
+      return withBlock(eventId, async ({ session, events }) => {
+        const status = session.durationSec > 0 ? 'in_progress' : 'scheduled';
+        return state(await events.setStatus(eventId, status), session);
+      });
     },
   };
 }

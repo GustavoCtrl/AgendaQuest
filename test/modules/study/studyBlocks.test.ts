@@ -182,3 +182,172 @@ describe('createForBlock (direto no repositório)', () => {
     expect(issues).toEqual([{ field: 'eventId', rule: 'invalid' }]);
   });
 });
+
+describe('cronômetro', () => {
+  it('Iniciar liga o cronômetro e passa o evento para "em andamento"', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    const started = await blocks.startTimer(event.id);
+    expect(started?.event.status).toBe('in_progress');
+    expect(started?.session).toMatchObject({
+      timerStartedAt: harness.clock.now(),
+      durationSec: 0,
+    });
+    expect(started?.pausedTitles).toEqual([]);
+  });
+
+  it('Pausar soma o trecho em segundos inteiros; Retomar continua do acumulado', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(90_700);
+    const paused = await blocks.pauseTimer(event.id);
+    expect(paused?.session).toMatchObject({ timerStartedAt: null, durationSec: 90 });
+    expect(paused?.event.status).toBe('in_progress');
+
+    harness.clock.advance(600_000); // pausado não conta
+    await blocks.startTimer(event.id);
+    harness.clock.advance(30_000);
+    expect((await blocks.pauseTimer(event.id))?.session.durationSec).toBe(120);
+  });
+
+  it('o tempo vem do instante gravado: outra instância (app reaberto) pausa certo', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(45_000);
+    const reopened = createStudyBlockService({ ...harness.deps, db: harness.handle.db });
+    expect((await reopened.pauseTimer(event.id))?.session.durationSec).toBe(45);
+  });
+
+  it('Iniciar com o cronômetro já rodando não reinicia o trecho', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    const first = await blocks.startTimer(event.id);
+    harness.clock.advance(10_000);
+    const again = await blocks.startTimer(event.id);
+    expect(again?.session.timerStartedAt).toBe(first?.session.timerStartedAt);
+  });
+
+  it('relógio que voltou: pausar não desconta tempo', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(60_000);
+    await blocks.pauseTimer(event.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(-120_000);
+    expect((await blocks.pauseTimer(event.id))?.session.durationSec).toBe(60);
+  });
+
+  it('um cronômetro por vez: iniciar outro bloco pausa o primeiro e avisa o título', async () => {
+    const first = await blocks.create(blockFields('Cálculo — Limites'), limits.id);
+    const second = await blocks.create(blockFields('Cálculo — Derivadas'), derivatives.id);
+    await blocks.startTimer(first.id);
+    harness.clock.advance(20_000);
+    const started = await blocks.startTimer(second.id);
+    expect(started?.pausedTitles).toEqual(['Cálculo — Limites']);
+    expect(await sessions.getByEventId(first.id)).toMatchObject({
+      timerStartedAt: null,
+      durationSec: 20,
+    });
+    expect((await events.getById(first.id))?.status).toBe('in_progress');
+  });
+
+  it('cronômetro de bloco excluído é parado sem aviso', async () => {
+    const first = await blocks.create(blockFields('Cálculo — Limites'), limits.id);
+    const second = await blocks.create(blockFields('Cálculo — Derivadas'), derivatives.id);
+    await blocks.startTimer(first.id);
+    await events.softDelete(first.id);
+    expect((await blocks.startTimer(second.id))?.pausedTitles).toEqual([]);
+    expect((await sessions.getByEventId(first.id))?.timerStartedAt).toBeNull();
+  });
+
+  it('bloco pulado ou concluído não inicia (status/locked) e nada muda', async () => {
+    const skipped = await blocks.create(blockFields(), limits.id);
+    await blocks.skip(skipped.id);
+    expect(await issuesOf(blocks.startTimer(skipped.id))).toEqual([
+      { field: 'status', rule: 'locked' },
+    ]);
+    expect((await sessions.getByEventId(skipped.id))?.timerStartedAt).toBeNull();
+
+    const concluded = await blocks.create(blockFields(), derivatives.id);
+    await harness.handle.db.run('UPDATE study_sessions SET studied_at = 1 WHERE event_id = ?', [
+      concluded.id,
+    ]);
+    expect(await issuesOf(blocks.startTimer(concluded.id))).toEqual([
+      { field: 'status', rule: 'locked' },
+    ]);
+  });
+
+  it('evento excluído → null', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await events.softDelete(event.id);
+    expect(await blocks.startTimer(event.id)).toBeNull();
+    expect(await blocks.pauseTimer(event.id)).toBeNull();
+    expect(await blocks.skip(event.id)).toBeNull();
+    expect(await blocks.reopen(event.id)).toBeNull();
+  });
+});
+
+describe('Pular e Reabrir', () => {
+  it('Pular com o cronômetro rodando guarda o tempo e marca pulado', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(15_000);
+    const skipped = await blocks.skip(event.id);
+    expect(skipped?.event.status).toBe('skipped');
+    expect(skipped?.session).toMatchObject({ timerStartedAt: null, durationSec: 15 });
+  });
+
+  it('Reabrir sem tempo estudado volta a "agendado"', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.skip(event.id);
+    expect((await blocks.reopen(event.id))?.event.status).toBe('scheduled');
+  });
+
+  it('Reabrir com tempo estudado volta a "em andamento", com o cronômetro parado', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    harness.clock.advance(15_000);
+    await blocks.skip(event.id);
+    const reopened = await blocks.reopen(event.id);
+    expect(reopened?.event.status).toBe('in_progress');
+    expect(reopened?.session).toMatchObject({ timerStartedAt: null, durationSec: 15 });
+  });
+});
+
+describe('histórico do tópico', () => {
+  async function conclude(eventId: EventId, studiedAt: number) {
+    await harness.handle.db.run('UPDATE study_sessions SET studied_at = ? WHERE event_id = ?', [
+      studiedAt,
+      eventId,
+    ]);
+  }
+
+  it('conta só sessões concluídas do mesmo tópico, em eventos vivos, sem este bloco', async () => {
+    const current = await blocks.create(blockFields(), limits.id);
+    expect((await blocks.details(current.id))?.history).toEqual({
+      count: 0,
+      lastStudiedAt: null,
+    });
+
+    const a = await blocks.create(blockFields(), limits.id);
+    const b = await blocks.create(blockFields(), limits.id);
+    const deleted = await blocks.create(blockFields(), limits.id);
+    const otherTopic = await blocks.create(blockFields(), derivatives.id);
+    await blocks.create(blockFields(), limits.id); // planejado, não concluído
+    await conclude(a.id, 1000);
+    await conclude(b.id, 5000);
+    await conclude(deleted.id, 9000);
+    await events.softDelete(deleted.id);
+    await conclude(otherTopic.id, 9000);
+    await conclude(current.id, 7000);
+
+    expect((await blocks.details(current.id))?.history).toEqual({
+      count: 2,
+      lastStudiedAt: 5000,
+    });
+  });
+
+  it('sem tópico (excluído) → sem histórico', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await harness.handle.db.run('UPDATE study_topics SET deleted_at = 1 WHERE id = ?', [limits.id]);
+    expect((await blocks.details(event.id))?.history).toBeNull();
+  });
+});

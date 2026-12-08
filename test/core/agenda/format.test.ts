@@ -2,6 +2,7 @@ import {
   formatDayLong,
   formatDayTitle,
   formatEventSpan,
+  formatShortDate,
   formatTime,
   formatTimeRange,
   formatWeekRange,
@@ -26,6 +27,12 @@ describe('format (pt-BR, 24 h)', () => {
   it('títulos de dia', () => {
     expect(formatDayTitle(local(2026, 12, 7))).toBe('seg., 7 de dez.');
     expect(formatDayLong(local(2026, 12, 7))).toBe('segunda-feira, 7 de dezembro');
+  });
+
+  it('data curta: sem o ano no mesmo ano, com o ano em outro', () => {
+    const now = local(2026, 12, 7, 10);
+    expect(formatShortDate(local(2026, 12, 2, 18), now)).toBe('2 de dez.');
+    expect(formatShortDate(local(2025, 12, 2, 18), now)).toBe('2 de dez. de 2025');
   });
 
   it.each([

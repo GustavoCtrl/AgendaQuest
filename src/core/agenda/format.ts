@@ -53,6 +53,13 @@ export function formatDayLong(dayStart: EpochMs): string {
   return dayLongFormat.format(dayStart);
 }
 
+/** "2 de dez." no ano de `now`; "2 de dez. de 2025" em outro ano. */
+export function formatShortDate(instant: EpochMs, now: EpochMs): string {
+  return new Date(instant).getFullYear() === new Date(now).getFullYear()
+    ? dayMonthFormat.format(instant)
+    : fullDateFormat.format(instant);
+}
+
 /** Data e horário de um evento em duas linhas (Modo Foco). */
 export interface EventSpanText {
   readonly main: string;

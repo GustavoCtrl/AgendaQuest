@@ -10,6 +10,7 @@ import type {
   StudySubjectId,
   StudyTopicId,
 } from './types';
+import type { TopicHistory } from './studyTimer';
 import { REVIEW_RATING } from './types';
 
 export interface StudySessionRow {
@@ -89,6 +90,20 @@ export interface StudySessionRepository {
    * concluída (o tópico fica fixo). Lança ValidationError (topicId) se o tópico não existir mais.
    */
   changeTopic(eventId: EventId, topicId: StudyTopicId): Promise<StudySession | null>;
+  /**
+   * Liga o cronômetro (timer_started_at = agora) se estiver parado e a sessão não foi concluída.
+   * Já rodando: nada muda. null = não existe.
+   */
+  startTimer(eventId: EventId): Promise<StudySession | null>;
+  /** Para o cronômetro somando o trecho em andamento a duration_sec. Parado: nada muda. */
+  pauseTimer(eventId: EventId): Promise<StudySession | null>;
+  /**
+   * Pausa os cronômetros de outros blocos (só um roda por vez). Devolve os títulos dos eventos
+   * vivos que foram pausados, para avisar na tela.
+   */
+  pauseOtherTimers(eventId: EventId): Promise<readonly string[]>;
+  /** Sessões concluídas do tópico em eventos vivos, sem contar a do evento `exceptEventId`. */
+  topicHistory(topicId: StudyTopicId, exceptEventId: EventId): Promise<TopicHistory>;
 }
 
 export function createStudySessionRepository({
@@ -110,6 +125,21 @@ export function createStudySessionRepository({
       [topicId],
     );
     if (topic === null) throw new ValidationError([{ field: 'topicId', rule: 'invalid' }]);
+  }
+
+  /**
+   * Relógio que voltou não desconta: o trecho em andamento conta no mínimo zero. CAST: segundos
+   * inteiros mesmo se o driver mandar o instante como REAL.
+   */
+  async function pause(eventId: EventId): Promise<void> {
+    const now = clock.now();
+    await db.run(
+      `UPDATE ${TABLE}
+       SET duration_sec = duration_sec + CAST(max(0, ? - timer_started_at) / 1000 AS INTEGER),
+           timer_started_at = NULL, updated_at = ?
+       WHERE event_id = ? AND timer_started_at IS NOT NULL`,
+      [now, now, eventId],
+    );
   }
 
   return {
@@ -145,6 +175,42 @@ export function createStudySessionRepository({
         [topicId, clock.now(), eventId],
       );
       return result.changes === 0 ? null : getByEventId(eventId);
+    },
+
+    async startTimer(eventId) {
+      const now = clock.now();
+      await db.run(
+        `UPDATE ${TABLE} SET timer_started_at = ?, updated_at = ?
+         WHERE event_id = ? AND timer_started_at IS NULL AND studied_at IS NULL`,
+        [now, now, eventId],
+      );
+      return getByEventId(eventId);
+    },
+
+    async pauseTimer(eventId) {
+      await pause(eventId);
+      return getByEventId(eventId);
+    },
+
+    async pauseOtherTimers(eventId) {
+      const running = await db.getAll<{ event_id: string; title: string | null }>(
+        `SELECT s.event_id, e.title FROM ${TABLE} s
+         LEFT JOIN events e ON e.id = s.event_id AND e.deleted_at IS NULL
+         WHERE s.timer_started_at IS NOT NULL AND s.event_id <> ?`,
+        [eventId],
+      );
+      for (const row of running) await pause(row.event_id as EventId);
+      return running.flatMap((row) => (row.title === null ? [] : [row.title]));
+    },
+
+    async topicHistory(topicId, exceptEventId) {
+      const row = await db.getFirst<{ count: number; last: number | null }>(
+        `SELECT count(*) AS count, max(s.studied_at) AS last FROM ${TABLE} s
+         JOIN events e ON e.id = s.event_id AND e.deleted_at IS NULL
+         WHERE s.topic_id = ? AND s.studied_at IS NOT NULL AND s.event_id <> ?`,
+        [topicId, exceptEventId],
+      );
+      return { count: row?.count ?? 0, lastStudiedAt: row?.last ?? null };
     },
   };
 }
