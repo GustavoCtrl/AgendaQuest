@@ -34,6 +34,14 @@ describe('describeRecurrence', () => {
         { frequency: 'monthly', weekdays: [], end: never, monthDay: 31 },
         'Todo mês, no dia 31 (ou no último dia do mês)',
       ],
+      [
+        { frequency: 'monthly', weekdays: [], end: never, monthInterval: 3 },
+        'A cada 3 meses, no dia 7',
+      ],
+      [
+        { frequency: 'monthly', weekdays: [], end: never, monthDay: 30, monthInterval: 6 },
+        'A cada 6 meses, no dia 30 (ou no último dia do mês)',
+      ],
     ];
     for (const [rule, text] of cases) expect(describeRecurrence(rule, START, START)).toBe(text);
   });

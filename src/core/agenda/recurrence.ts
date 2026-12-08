@@ -4,7 +4,8 @@ import { addDays, DAYS_PER_WEEK, startOfDay } from './calendar';
 
 /**
  * Regras de repetição prontas (Passo 9): Todo dia, Toda semana (dias escolhidos), A cada 2 semanas
- * e Todo mês (mesmo dia do mês do início; 29–31 caem no último dia dos meses mais curtos).
+ * e Mensal (mesmo dia do mês do início, a cada 1, 2, 3, 6 ou 12 meses; 29–31 caem no último dia
+ * dos meses mais curtos).
  */
 export const RECURRENCE_FREQUENCIES = ['daily', 'weekly', 'biweekly', 'monthly'] as const;
 export type RecurrenceFrequency = (typeof RECURRENCE_FREQUENCIES)[number];
@@ -28,7 +29,13 @@ export interface RecurrenceRule {
    * mês curto ("todo dia 31" que segue de 28 de fev. continua no dia 31). Ausente = dia do início.
    */
   readonly monthDay?: number;
+  /** Só em monthly: de quantos em quantos meses (2…12). Ausente = todo mês. */
+  readonly monthInterval?: number;
 }
+
+/** Intervalos de "Mensal" oferecidos no formulário (1 = todo mês). */
+export const MONTH_INTERVAL_OPTIONS = [1, 2, 3, 6, 12] as const;
+export const MAX_MONTH_INTERVAL = 12;
 
 /** Teto de "Depois de N vezes": evita criar milhares de eventos por engano. */
 export const MAX_OCCURRENCE_COUNT = 500;
@@ -68,7 +75,10 @@ export function followStart(
   if (rule.frequency === 'monthly') {
     // Mudou o dia do mês: "todo mês" passa a seguir o novo dia.
     if (rule.monthDay === undefined || sameMonthDay(previousStart, nextStart)) return rule;
-    return { frequency: rule.frequency, weekdays: rule.weekdays, end: rule.end };
+    return withMonthInterval(
+      { frequency: rule.frequency, weekdays: rule.weekdays, end: rule.end },
+      rule.monthInterval,
+    );
   }
   if (!usesWeekdays(rule.frequency)) return rule;
   const onlyPrevious = rule.weekdays.length === 1 && rule.weekdays[0] === weekdayOf(previousStart);
@@ -79,7 +89,21 @@ function sameMonthDay(a: EpochMs, b: EpochMs): boolean {
   return new Date(a).getDate() === new Date(b).getDate();
 }
 
-/** Dia do mês de "Todo mês": o guardado na regra ou o do primeiro início. */
+/** Regra mensal com o intervalo dado (1 ou ausente = todo mês, sem o campo). */
+export function withMonthInterval(
+  rule: RecurrenceRule,
+  monthInterval: number | undefined,
+): RecurrenceRule {
+  const { monthInterval: _previous, ...rest } = rule;
+  return monthInterval === undefined || monthInterval === 1 ? rest : { ...rest, monthInterval };
+}
+
+/** De quantos em quantos meses repete uma regra mensal (1 = todo mês). */
+export function monthIntervalOf(rule: RecurrenceRule): number {
+  return rule.monthInterval ?? 1;
+}
+
+/** Dia do mês de "Mensal": o guardado na regra ou o do primeiro início. */
 export function monthDayOf(rule: RecurrenceRule, firstStartAt: EpochMs): number {
   return rule.monthDay ?? new Date(firstStartAt).getDate();
 }
@@ -132,7 +156,8 @@ function* rawStarts({ firstStartAt, rule }: RecurrencePattern): Generator<EpochM
     }
     case 'monthly': {
       const monthDay = rule.monthDay ?? day;
-      for (let offset = 0; ; offset += 1) {
+      const step = monthIntervalOf(rule);
+      for (let offset = 0; ; offset += step) {
         // Dia 0 do mês seguinte = último dia deste mês.
         const lastDayOfMonth = new Date(year, month + offset + 1, 0).getDate();
         yield at(year, month + offset, Math.min(monthDay, lastDayOfMonth));
@@ -188,15 +213,17 @@ export function ruleFromOccurrence(pattern: RecurrencePattern, slot: EpochMs): R
     rule.end.kind === 'count'
       ? { kind: 'count', count: Math.max(1, rule.end.count - countBefore(pattern, slot)) }
       : rule.end;
-  const next: RecurrenceRule = { frequency: rule.frequency, weekdays: rule.weekdays, end };
-  if (rule.frequency !== 'monthly') return next;
+  const base: RecurrenceRule = { frequency: rule.frequency, weekdays: rule.weekdays, end };
+  if (rule.frequency !== 'monthly') return base;
+  const next = withMonthInterval(base, rule.monthInterval);
   const monthDay = monthDayOf(rule, firstStartAt);
   return monthDay === new Date(slot).getDate() ? next : { ...next, monthDay };
 }
 
-/** Mesma regra (dias em qualquer ordem; monthDay ausente = dia do início). */
+/** Mesma regra (dias em qualquer ordem; monthDay ausente = dia do início; intervalo 1 = ausente). */
 export function sameRule(a: RecurrenceRule, b: RecurrenceRule): boolean {
   if (a.frequency !== b.frequency || a.monthDay !== b.monthDay) return false;
+  if (monthIntervalOf(a) !== monthIntervalOf(b)) return false;
   const daysA = normalizeWeekdays(a.weekdays);
   const daysB = normalizeWeekdays(b.weekdays);
   if (daysA.length !== daysB.length || daysA.some((day, i) => day !== daysB[i])) return false;
@@ -228,7 +255,13 @@ export function recurrenceIssues(rule: RecurrenceRule, firstStartAt: EpochMs): V
       !Number.isInteger(rule.monthDay) ||
       rule.monthDay < 1 ||
       rule.monthDay > 31);
-  if (!RECURRENCE_FREQUENCIES.includes(rule.frequency) || badMonthDay) {
+  const badMonthInterval =
+    rule.monthInterval !== undefined &&
+    (rule.frequency !== 'monthly' ||
+      !Number.isInteger(rule.monthInterval) ||
+      rule.monthInterval < 2 ||
+      rule.monthInterval > MAX_MONTH_INTERVAL);
+  if (!RECURRENCE_FREQUENCIES.includes(rule.frequency) || badMonthDay || badMonthInterval) {
     return [{ field: 'recurrence', rule: 'invalid' }];
   }
   if (usesWeekdays(rule.frequency) && rule.weekdays.length === 0) {

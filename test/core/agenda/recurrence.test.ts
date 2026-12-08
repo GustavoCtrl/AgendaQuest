@@ -14,6 +14,7 @@ import {
   ruleFromOccurrence,
   sameRule,
   weekdaysToMask,
+  withMonthInterval,
 } from '@/core/agenda/recurrence';
 import type { EpochMs } from '@/core/types/primitives';
 
@@ -246,6 +247,73 @@ describe('dia do mês guardado (monthDay)', () => {
       { field: 'recurrence', rule: 'invalid' },
     ]);
     expect(recurrenceIssues({ ...rule('monthly'), monthDay: 31 }, start)).toEqual([]);
+  });
+});
+
+describe('a cada N meses (monthInterval)', () => {
+  it('a cada 3 meses, mantendo a hora; 31 cai no último dia dos meses curtos', () => {
+    const quarterly = withMonthInterval(rule('monthly'), 3);
+    expect(firstN(local(2027, 1, 31, 8), quarterly, 5)).toEqual([
+      '2027-01-31 08:00',
+      '2027-04-30 08:00',
+      '2027-07-31 08:00',
+      '2027-10-31 08:00',
+      '2028-01-31 08:00',
+    ]);
+  });
+
+  it('a cada 6 e 12 meses', () => {
+    expect(firstN(local(2026, 12, 7, 9), withMonthInterval(rule('monthly'), 6), 3)).toEqual([
+      '2026-12-07 09:00',
+      '2027-06-07 09:00',
+      '2027-12-07 09:00',
+    ]);
+    expect(firstN(local(2028, 2, 29, 9), withMonthInterval(rule('monthly'), 12), 2)).toEqual([
+      '2028-02-29 09:00',
+      '2029-02-28 09:00',
+    ]);
+  });
+
+  it('withMonthInterval: 1 tira o campo (todo mês)', () => {
+    expect(withMonthInterval(rule('monthly'), 2)).toEqual({ ...rule('monthly'), monthInterval: 2 });
+    expect(withMonthInterval({ ...rule('monthly'), monthInterval: 2 }, 1)).toEqual(rule('monthly'));
+  });
+
+  it('intervalo fora de 2–12, quebrado ou em outra frequência é inválido', () => {
+    const start = local(2027, 1, 7);
+    const invalid = [{ field: 'recurrence', rule: 'invalid' }];
+    for (const monthInterval of [0, 1, 13, 2.5]) {
+      expect(recurrenceIssues({ ...rule('monthly'), monthInterval }, start)).toEqual(invalid);
+    }
+    expect(recurrenceIssues({ ...rule('daily'), monthInterval: 3 }, start)).toEqual(invalid);
+    expect(recurrenceIssues({ ...rule('monthly'), monthInterval: 12 }, start)).toEqual([]);
+  });
+
+  it('followStart: mudar o dia do mês mantém o intervalo', () => {
+    const monthly: RecurrenceRule = { ...rule('monthly'), monthDay: 31, monthInterval: 3 };
+    expect(followStart(monthly, local(2027, 2, 28, 8), local(2027, 2, 26, 8))).toEqual({
+      ...rule('monthly'),
+      monthInterval: 3,
+    });
+  });
+
+  it('ruleFromOccurrence mantém o intervalo (e o dia original vindo de um mês curto)', () => {
+    const pattern = {
+      firstStartAt: local(2027, 1, 31, 8),
+      rule: { ...rule('monthly', [], { kind: 'count', count: 4 }), monthInterval: 3 },
+    };
+    expect(ruleFromOccurrence(pattern, local(2027, 4, 30, 8))).toEqual({
+      ...rule('monthly', [], { kind: 'count', count: 3 }),
+      monthInterval: 3,
+      monthDay: 31,
+    });
+  });
+
+  it('sameRule: intervalo diferente é outra regra; 1 = ausente', () => {
+    const quarterly = withMonthInterval(rule('monthly'), 3);
+    expect(sameRule(quarterly, withMonthInterval(rule('monthly'), 3))).toBe(true);
+    expect(sameRule(quarterly, rule('monthly'))).toBe(false);
+    expect(sameRule({ ...rule('monthly'), monthInterval: 1 }, rule('monthly'))).toBe(true);
   });
 });
 

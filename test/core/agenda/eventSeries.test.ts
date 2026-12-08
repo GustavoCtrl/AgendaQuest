@@ -112,6 +112,34 @@ describe('create', () => {
     });
   });
 
+  it('a cada 3 meses: guarda o intervalo e cria só nos meses certos', async () => {
+    const quarterly: RecurrenceRule = {
+      frequency: 'monthly',
+      weekdays: [],
+      end: { kind: 'count', count: 3 },
+      monthInterval: 3,
+    };
+    const first = await series.create(input(local(2027, 1, 31, 8)), quarterly);
+    await series.materializeUntil(local(2028, 1, 1));
+    expect(await agendaText()).toEqual([
+      '2027-01-31 08 Treino A',
+      '2027-04-30 08 Treino A',
+      '2027-07-31 08 Treino A',
+    ]);
+    const seriesId = first.occurrence!.seriesId;
+    expect(await seriesRow(seriesId)).toMatchObject({ month_interval: 3, month_day: null });
+    expect((await series.getById(seriesId))!.rule).toEqual(quarterly);
+  });
+
+  it('todo mês guarda month_interval NULL', async () => {
+    const first = await series.create(input(local(2027, 1, 7, 8)), {
+      frequency: 'monthly',
+      weekdays: [],
+      end: { kind: 'never' },
+    });
+    expect(await seriesRow(first.occurrence!.seriesId)).toMatchObject({ month_interval: null });
+  });
+
   it('início fora da regra: devolve a primeira repetição de verdade', async () => {
     // Terça 8/12 com regra "só segunda": primeira repetição é 14/12.
     const first = await series.create(input(local(2026, 12, 8, 7)), {
@@ -241,9 +269,11 @@ async function seriesRow(id: string) {
     until_day: number | null;
     deleted_at: number | null;
     month_day: number | null;
-  }>('SELECT occurrence_count, until_day, deleted_at, month_day FROM event_series WHERE id = ?', [
-    id,
-  ]);
+    month_interval: number | null;
+  }>(
+    'SELECT occurrence_count, until_day, deleted_at, month_day, month_interval FROM event_series WHERE id = ?',
+    [id],
+  );
 }
 
 /** Série seg./qua. às 18h, 3 semanas (6 vezes): 7, 9, 14, 16, 21, 23/12. */

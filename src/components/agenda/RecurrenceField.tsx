@@ -7,7 +7,15 @@ import type {
   RecurrenceRule,
   Weekday,
 } from '@/core/agenda/recurrence';
-import { defaultRule, monthDayOf, normalizeWeekdays, usesWeekdays } from '@/core/agenda/recurrence';
+import {
+  defaultRule,
+  MONTH_INTERVAL_OPTIONS,
+  monthDayOf,
+  monthIntervalOf,
+  normalizeWeekdays,
+  usesWeekdays,
+  withMonthInterval,
+} from '@/core/agenda/recurrence';
 import type { EpochMs } from '@/core/types/primitives';
 
 import { DateTimeField } from '../form/DateTimeField';
@@ -21,7 +29,7 @@ const REPEAT_OPTIONS: readonly { readonly value: RepeatChoice; readonly label: s
   { value: 'daily', label: 'Todo dia' },
   { value: 'weekly', label: 'Toda semana' },
   { value: 'biweekly', label: 'A cada 2 semanas' },
-  { value: 'monthly', label: 'Todo mês' },
+  { value: 'monthly', label: 'Mensal' },
 ];
 
 const END_OPTIONS: readonly { readonly value: EndChoice; readonly label: string }[] = [
@@ -29,6 +37,15 @@ const END_OPTIONS: readonly { readonly value: EndChoice; readonly label: string 
   { value: 'until', label: 'Em uma data' },
   { value: 'count', label: 'Depois de N vezes' },
 ];
+
+/** "A cada (meses)" de Mensal: botões curtos, leitor de tela ouve "1 mês", "3 meses"... */
+const MONTH_INTERVAL_CHIPS: readonly ChipOption<string>[] = MONTH_INTERVAL_OPTIONS.map(
+  (months) => ({
+    value: String(months),
+    label: String(months),
+    accessibilityLabel: months === 1 ? '1 mês' : `${months} meses`,
+  }),
+);
 
 /** Domingo primeiro (padrão da agenda). */
 const WEEKDAYS: readonly {
@@ -130,7 +147,18 @@ export function RecurrenceField({ value, startAt, onChange, errors }: Recurrence
       ) : null}
 
       {value?.frequency === 'monthly' ? (
-        <Text style={styles.hint}>{monthlyHint(monthDayOf(value, startAt))}</Text>
+        <View style={styles.field}>
+          <Text style={styles.label}>A cada (meses)</Text>
+          <ChipRow
+            options={MONTH_INTERVAL_CHIPS}
+            selected={String(monthIntervalOf(value))}
+            onSelect={(months) => onChange(withMonthInterval(value, Number(months)))}
+            accessibilityLabel="Repetir a cada quantos meses"
+          />
+          <Text style={styles.hint}>
+            {monthlyHint(monthDayOf(value, startAt), monthIntervalOf(value))}
+          </Text>
+        </View>
       ) : null}
 
       {value !== null ? (
@@ -182,11 +210,17 @@ export function RecurrenceField({ value, startAt, onChange, errors }: Recurrence
   );
 }
 
-/** "Todo dia 15"; dias 29–31 avisam como ficam os meses mais curtos. */
-function monthlyHint(day: number): string {
-  return day > 28
-    ? `Todo dia ${day} (nos meses mais curtos, no último dia do mês).`
-    : `Todo dia ${day}.`;
+/** "Todo dia 15", "Dia 15, a cada 3 meses"; dias 29–31 avisam como ficam os meses curtos. */
+function monthlyHint(day: number, months: number): string {
+  const base = months === 1 ? `Todo dia ${day}` : `Dia ${day}, a cada ${months} meses`;
+  return day > 28 ? `${base} (nos meses mais curtos, no último dia do mês).` : `${base}.`;
+}
+
+interface ChipOption<T extends string> {
+  readonly value: T;
+  readonly label: string;
+  /** Quando o texto do botão sozinho não diz o bastante ("3" → "3 meses"). */
+  readonly accessibilityLabel?: string;
 }
 
 function ChipRow<T extends string>({
@@ -195,7 +229,7 @@ function ChipRow<T extends string>({
   onSelect,
   accessibilityLabel,
 }: {
-  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly options: readonly ChipOption<T>[];
   readonly selected: T;
   readonly onSelect: (value: T) => void;
   readonly accessibilityLabel: string;
@@ -212,6 +246,7 @@ function ChipRow<T extends string>({
           <Pressable
             key={option.value}
             accessibilityRole="radio"
+            accessibilityLabel={option.accessibilityLabel}
             accessibilityState={{ selected: isSelected }}
             onPress={() => onSelect(option.value)}
             style={({ pressed }) => [

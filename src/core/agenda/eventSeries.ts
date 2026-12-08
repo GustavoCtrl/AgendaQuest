@@ -14,6 +14,7 @@ import {
   firstOccurrence,
   materializeHorizon,
   maskToWeekdays,
+  monthIntervalOf,
   occurrencesBetween,
   RECURRENCE_FREQUENCIES,
   recurrenceIssues,
@@ -55,6 +56,7 @@ interface EventSeriesRow {
   readonly updated_at: number;
   readonly deleted_at: number | null;
   readonly month_day: number | null;
+  readonly month_interval: number | null;
 }
 
 const TABLE = 'event_series';
@@ -75,6 +77,7 @@ export const EVENT_SERIES_COLUMN_NAMES = [
   'updated_at',
   'deleted_at',
   'month_day',
+  'month_interval',
 ] as const satisfies readonly (keyof EventSeriesRow)[];
 const COLUMNS = EVENT_SERIES_COLUMN_NAMES.join(', ');
 
@@ -101,6 +104,7 @@ function rowToSeries(row: EventSeriesRow): EventSeries {
       weekdays: maskToWeekdays(row.weekdays),
       end,
       ...(row.month_day === null ? {} : { monthDay: row.month_day }),
+      ...(row.month_interval === null ? {} : { monthInterval: row.month_interval }),
     },
     materializedUntil: row.materialized_until,
     createdAt: row.created_at,
@@ -309,6 +313,7 @@ export function createEventSeriesService(
         now,
         null,
         rule.frequency === 'monthly' ? (rule.monthDay ?? null) : null,
+        rule.frequency === 'monthly' && monthIntervalOf(rule) > 1 ? monthIntervalOf(rule) : null,
       ],
     );
     const series = await getById(executor, id);

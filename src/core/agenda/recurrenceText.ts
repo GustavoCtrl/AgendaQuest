@@ -1,7 +1,7 @@
 import type { EpochMs } from '../types/primitives';
 import { formatShortDate } from './format';
 import type { RecurrenceRule, Weekday } from './recurrence';
-import { monthDayOf, normalizeWeekdays } from './recurrence';
+import { monthDayOf, monthIntervalOf, normalizeWeekdays } from './recurrence';
 
 const WEEKDAY_NAMES: Readonly<Record<Weekday, string>> = {
   0: 'domingo',
@@ -23,7 +23,10 @@ export function weekdaysText(weekdays: readonly Weekday[]): string {
   return `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
 }
 
-/** Frequência em uma frase: "Toda semana: segunda e quarta", "Todo mês, no dia 7". */
+/**
+ * Frequência em uma frase: "Toda semana: segunda e quarta", "Todo mês, no dia 7",
+ * "A cada 3 meses, no dia 7".
+ */
 function frequencyText(rule: RecurrenceRule, firstStartAt: EpochMs): string {
   switch (rule.frequency) {
     case 'daily':
@@ -34,9 +37,11 @@ function frequencyText(rule: RecurrenceRule, firstStartAt: EpochMs): string {
       return `A cada 2 semanas: ${weekdaysText(rule.weekdays)}`;
     case 'monthly': {
       const day = monthDayOf(rule, firstStartAt);
+      const interval = monthIntervalOf(rule);
+      const every = interval === 1 ? 'Todo mês' : `A cada ${interval} meses`;
       return day >= 29
-        ? `Todo mês, no dia ${day} (ou no último dia do mês)`
-        : `Todo mês, no dia ${day}`;
+        ? `${every}, no dia ${day} (ou no último dia do mês)`
+        : `${every}, no dia ${day}`;
     }
   }
 }
