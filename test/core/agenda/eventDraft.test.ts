@@ -34,6 +34,7 @@ describe('createInitialDraft', () => {
       notes: '',
       startAt: local(2026, 12, 6, 15),
       endAt: local(2026, 12, 6, 16),
+      recurrence: null,
     });
   });
 
@@ -73,6 +74,7 @@ describe('changeDraftStart / changeDraftEnd', () => {
     notes: '',
     startAt: local(2026, 12, 6, 9),
     endAt: local(2026, 12, 6, 10, 30),
+    recurrence: null,
   };
 
   it('mudar o início leva o fim junto, mantendo a duração', () => {
@@ -92,6 +94,14 @@ describe('changeDraftStart / changeDraftEnd', () => {
     });
   });
 
+  it('repetição semanal: o dia padrão acompanha o novo início', () => {
+    const weekly = changeDraftStart(
+      { ...draft, recurrence: { frequency: 'weekly', weekdays: [0], end: { kind: 'never' } } },
+      local(2026, 12, 9, 9), // quarta
+    );
+    expect(weekly.recurrence?.weekdays).toEqual([3]);
+  });
+
   it('não altera o rascunho original', () => {
     changeDraftStart(draft, local(2026, 12, 7, 14));
     expect(draft.endAt).toBe(local(2026, 12, 6, 10, 30));
@@ -106,6 +116,7 @@ describe('draftToNewEvent', () => {
         notes: 'Boleto da luz',
         startAt: local(2026, 12, 6, 9),
         endAt: local(2026, 12, 6, 9) + HOUR,
+        recurrence: null,
       },
       GENERAL,
     );
@@ -134,6 +145,7 @@ describe('draftToNewEvent', () => {
         notes: '',
         startAt: local(2026, 12, 6, 7),
         endAt: local(2026, 12, 6, 8),
+        recurrence: null,
       },
       { moduleType: 'health', kind: 'workout' },
     );
@@ -193,6 +205,7 @@ describe('edição: draftFromEvent / draftToPatch', () => {
       notes: 'Levar exames',
       startAt: local(2026, 12, 8, 14),
       endAt: local(2026, 12, 8, 15),
+      recurrence: null,
     });
   });
 

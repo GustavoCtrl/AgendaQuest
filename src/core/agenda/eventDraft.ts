@@ -3,6 +3,8 @@ import type { EpochMs } from '../types/primitives';
 import { isSameDay, startOfDay } from './calendar';
 import type { EventPatch, NewEventInput } from './eventRepository';
 import type { EventFieldsToValidate } from './eventValidation';
+import type { RecurrenceRule } from './recurrence';
+import { followStart } from './recurrence';
 import type { AgendaEvent, EventId, ModuleKind } from './types';
 
 /** Estado do formulário de evento (texto livre; a validação acontece em validateEventFields). */
@@ -11,6 +13,8 @@ export interface EventDraft {
   readonly notes: string;
   readonly startAt: EpochMs;
   readonly endAt: EpochMs;
+  /** Repetição escolhida na criação; null = não repete. */
+  readonly recurrence: RecurrenceRule | null;
 }
 
 export const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
@@ -32,12 +36,27 @@ export function createInitialDraft(day: EpochMs, now: EpochMs): EventDraft {
     hour = Math.min(new Date(now).getHours() + 1, LATEST_SUGGESTED_HOUR);
   }
   const startAt = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour).getTime();
-  return { title: '', notes: '', startAt, endAt: startAt + DEFAULT_EVENT_DURATION_MS };
+  return {
+    title: '',
+    notes: '',
+    startAt,
+    endAt: startAt + DEFAULT_EVENT_DURATION_MS,
+    recurrence: null,
+  };
 }
 
-/** Mudar o início leva o fim junto, mantendo a duração (comportamento comum de agendas). */
+/**
+ * Mudar o início leva o fim junto, mantendo a duração (comportamento comum de agendas). O dia da
+ * semana padrão da repetição semanal acompanha o novo início.
+ */
 export function changeDraftStart(draft: EventDraft, startAt: EpochMs): EventDraft {
-  return { ...draft, startAt, endAt: startAt + (draft.endAt - draft.startAt) };
+  return {
+    ...draft,
+    startAt,
+    endAt: startAt + (draft.endAt - draft.startAt),
+    recurrence:
+      draft.recurrence === null ? null : followStart(draft.recurrence, draft.startAt, startAt),
+  };
 }
 
 /** Mudar o fim não mexe no início; fim inválido aparece como erro de validação. */
@@ -52,6 +71,7 @@ export function draftFromEvent(event: AgendaEvent): EventDraft {
     notes: event.notes ?? '',
     startAt: event.startAt,
     endAt: event.endAt,
+    recurrence: null,
   };
 }
 

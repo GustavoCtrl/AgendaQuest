@@ -15,6 +15,7 @@ import {
 import type { EventDraft } from '@/core/agenda/eventDraft';
 import { changeDraftEnd, changeDraftStart, draftFieldsToValidate } from '@/core/agenda/eventDraft';
 import { validateEventFields } from '@/core/agenda/eventValidation';
+import { recurrenceIssues } from '@/core/agenda/recurrence';
 import type { ModuleKind } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
 import type { NewEventType } from '@/core/modules/registry';
@@ -26,6 +27,7 @@ import { HeaderTextButton } from '../HeaderTextButton';
 import { SegmentedControl } from '../SegmentedControl';
 import { colors, radius, spacing } from '../theme';
 import { messagesByField } from '../validationMessages';
+import { RecurrenceField } from './RecurrenceField';
 
 interface EventFormProps {
   /** Título do cabeçalho ("Novo evento", "Editar evento"). */
@@ -52,6 +54,8 @@ interface EventFormProps {
   };
   /** Campos e regras do módulo (src/modules/eventForms): seção extra no topo e título padrão. */
   readonly moduleForm?: Pick<ModuleEventForm, 'section' | 'valid' | 'titleFallback'>;
+  /** Mostra "Repetir" (só na criação, nos tipos que já aceitam repetição). */
+  readonly allowRecurrence?: boolean;
 }
 
 /**
@@ -67,6 +71,7 @@ export function EventForm({
   footer,
   typeChoices,
   moduleForm,
+  allowRecurrence = false,
 }: EventFormProps) {
   const headerHeight = useHeaderHeight();
   const [draft, setDraft] = useState(initialDraft);
@@ -85,12 +90,19 @@ export function EventForm({
       setDraft((d) => ({ ...d, title: titleFallback ?? '' }));
     }
   }
-  // Título vazio com padrão do módulo (ex.: "Cálculo — Derivadas"): vale o padrão.
-  const finalDraft =
-    titleFallback !== null && draft.title.trim() === ''
-      ? { ...draft, title: titleFallback }
-      : draft;
-  const issues = validateEventFields(draftFieldsToValidate(finalDraft, moduleKind));
+  // Título vazio com padrão do módulo (ex.: "Cálculo — Derivadas"): vale o padrão. Repetição
+  // escolhida num tipo que não a aceita (trocou o tipo depois) não vale.
+  const finalDraft: EventDraft = {
+    ...draft,
+    title: titleFallback !== null && draft.title.trim() === '' ? titleFallback : draft.title,
+    recurrence: allowRecurrence ? draft.recurrence : null,
+  };
+  const issues = [
+    ...validateEventFields(draftFieldsToValidate(finalDraft, moduleKind)),
+    ...(finalDraft.recurrence === null
+      ? []
+      : recurrenceIssues(finalDraft.recurrence, finalDraft.startAt)),
+  ];
   const errors = attempted ? messagesByField(issues) : {};
   const definition = moduleDefinition(moduleKind.moduleType);
 
@@ -180,6 +192,15 @@ export function EventForm({
             onChange={(endAt) => setDraft((current) => changeDraftEnd(current, endAt))}
             error={errors.endAt}
           />
+
+          {allowRecurrence ? (
+            <RecurrenceField
+              value={draft.recurrence}
+              startAt={draft.startAt}
+              onChange={(recurrence) => setDraft((current) => ({ ...current, recurrence }))}
+              errors={errors}
+            />
+          ) : null}
 
           <View style={styles.field}>
             <Text style={styles.label}>Notas</Text>

@@ -1,7 +1,14 @@
 import type { SqlValue } from '../database/driver';
 import { toSqlBoolean } from '../database/repository';
 import { DataIntegrityError } from '../errors';
-import type { AgendaEvent, EventCompletion, EventId, EventStatus } from './types';
+import type {
+  AgendaEvent,
+  EventCompletion,
+  EventId,
+  EventOccurrence,
+  EventSeriesId,
+  EventStatus,
+} from './types';
 import { EVENT_STATUSES, parseModuleKind } from './types';
 
 /** Linha de `events` como o driver devolve (snake_case, booleanos 0/1). */
@@ -19,6 +26,9 @@ export interface EventRow {
   readonly created_at: number;
   readonly updated_at: number;
   readonly deleted_at: number | null;
+  readonly series_id: string | null;
+  readonly occurrence_start: number | null;
+  readonly series_exception: number;
 }
 
 /** Todas as colunas de `events`. Um teste confere esta lista contra o schema real (PRAGMA table_info). */
@@ -36,6 +46,10 @@ export const EVENT_COLUMN_NAMES = [
   'created_at',
   'updated_at',
   'deleted_at',
+  // Migration v3 (ADD COLUMN acrescenta no fim da tabela).
+  'series_id',
+  'occurrence_start',
+  'series_exception',
 ] as const satisfies readonly (keyof EventRow)[];
 
 /** Lista para SELECT/INSERT, sem depender de `SELECT *`. */
@@ -62,6 +76,9 @@ export function rowToEvent(row: EventRow): AgendaEvent {
   if (row.is_demo !== 0 && row.is_demo !== 1) {
     throw fail(`is_demo must be 0 or 1, got ${row.is_demo}`);
   }
+  if (row.series_exception !== 0 && row.series_exception !== 1) {
+    throw fail(`series_exception must be 0 or 1, got ${row.series_exception}`);
+  }
 
   return {
     ...moduleKind,
@@ -72,6 +89,7 @@ export function rowToEvent(row: EventRow): AgendaEvent {
     startAt: row.start_at,
     endAt: row.end_at,
     isDemo: row.is_demo === 1,
+    occurrence: parseOccurrence(row, fail),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
@@ -91,6 +109,23 @@ function parseCompletion(
   }
   if (row.completed_at !== null) throw fail(`${row.status} event with completed_at`);
   return { status: row.status, completedAt: null };
+}
+
+function parseOccurrence(
+  row: EventRow,
+  fail: (detail: string) => DataIntegrityError,
+): EventOccurrence | null {
+  if (row.series_id === null) {
+    if (row.occurrence_start !== null) throw fail('occurrence_start without series_id');
+    if (row.series_exception !== 0) throw fail('series_exception without series_id');
+    return null;
+  }
+  if (row.occurrence_start === null) throw fail('series_id without occurrence_start');
+  return {
+    seriesId: row.series_id as EventSeriesId,
+    occurrenceStart: row.occurrence_start,
+    exception: row.series_exception === 1,
+  };
 }
 
 function isEventStatus(value: string): value is EventStatus {
@@ -113,5 +148,8 @@ export function eventToRow(event: AgendaEvent): EventRow {
     created_at: event.createdAt,
     updated_at: event.updatedAt,
     deleted_at: event.deletedAt,
+    series_id: event.occurrence?.seriesId ?? null,
+    occurrence_start: event.occurrence?.occurrenceStart ?? null,
+    series_exception: toSqlBoolean(event.occurrence?.exception ?? false),
   };
 }

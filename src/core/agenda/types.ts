@@ -2,6 +2,7 @@ import type { Brand } from '../types/brand';
 import type { EpochMs, SoftDeletable, Timestamps } from '../types/primitives';
 
 export type EventId = Brand<string, 'EventId'>;
+export type EventSeriesId = Brand<string, 'EventSeriesId'>;
 
 /**
  * Manifesto módulo → tipos de evento (kind). É o único ponto a editar ao adicionar um módulo.
@@ -55,7 +56,21 @@ interface AgendaEventFields extends Timestamps, SoftDeletable {
   readonly isDemo: boolean;
 }
 
-export type AgendaEvent = AgendaEventFields & ModuleKind & EventCompletion;
+/** Repetição de uma série (evento recorrente). */
+export interface EventOccurrence {
+  readonly seriesId: EventSeriesId;
+  /** Início original da repetição (identidade na série, mesmo se o evento for movido). */
+  readonly occurrenceStart: EpochMs;
+  /** Alterada sozinha ("Só este"): mudanças na série não a tocam. */
+  readonly exception: boolean;
+}
+
+/** Fora de série: null. */
+interface EventSeriesLink {
+  readonly occurrence: EventOccurrence | null;
+}
+
+export type AgendaEvent = AgendaEventFields & EventSeriesLink & ModuleKind & EventCompletion;
 
 /** Intervalo semiaberto [start, end) carregado pela agenda. */
 export interface TimeWindow {

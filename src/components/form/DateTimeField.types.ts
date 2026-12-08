@@ -6,4 +6,6 @@ export interface DateTimeFieldProps {
   readonly onChange: (value: EpochMs) => void;
   /** Mensagem de erro exibida embaixo do campo. */
   readonly error?: string;
+  /** Só o dia, sem o botão de hora (ex.: último dia de uma repetição). A hora do valor não muda. */
+  readonly dateOnly?: boolean;
 }

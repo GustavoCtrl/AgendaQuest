@@ -5,7 +5,8 @@ import { colors, radius, spacing } from '../theme';
 interface DateTimeFieldLayoutProps {
   readonly label: string;
   readonly dateText: string;
-  readonly timeText: string;
+  /** undefined = só data (sem o botão de hora). */
+  readonly timeText?: string;
   readonly error?: string;
   /** Sem handler o botão fica desabilitado (plataformas sem seletor nativo ainda). */
   readonly onPressDate?: () => void;
@@ -34,15 +35,17 @@ export function DateTimeFieldLayout({
         >
           <Text style={styles.value}>{dateText}</Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label}: hora, ${timeText}`}
-          disabled={!onPressTime}
-          onPress={onPressTime}
-          style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-        >
-          <Text style={styles.value}>{timeText}</Text>
-        </Pressable>
+        {timeText !== undefined ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${label}: hora, ${timeText}`}
+            disabled={!onPressTime}
+            onPress={onPressTime}
+            style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+          >
+            <Text style={styles.value}>{timeText}</Text>
+          </Pressable>
+        ) : null}
       </View>
       {error ? (
         <Text style={styles.error} accessibilityLiveRegion="polite">

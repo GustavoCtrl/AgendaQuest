@@ -55,12 +55,12 @@ export interface EventRepository {
 }
 
 /** Título sem espaços nas pontas. */
-function normalizeTitle(title: string): string {
+export function normalizeTitle(title: string): string {
   return title.trim();
 }
 
 /** Notas vazias ou só com espaços viram null (sem notas). */
-function normalizeNotes(notes: string | null | undefined): string | null {
+export function normalizeNotes(notes: string | null | undefined): string | null {
   if (notes === null || notes === undefined) return null;
   const trimmed = notes.trim();
   return trimmed.length === 0 ? null : trimmed;
@@ -105,6 +105,7 @@ export function createEventRepository({ db, clock, ids }: RepositoryDependencies
         startAt: input.startAt,
         endAt: input.endAt,
         isDemo: input.isDemo ?? false,
+        occurrence: null,
         createdAt: now,
         updatedAt: now,
         deletedAt: null,

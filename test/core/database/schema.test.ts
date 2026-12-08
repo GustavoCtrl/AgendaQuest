@@ -17,6 +17,7 @@ const EXPECTED_TABLES = [
   'app_settings',
   'body_measurements',
   'character_stats',
+  'event_series',
   'events',
   'flashcards',
   'health_daily_logs',

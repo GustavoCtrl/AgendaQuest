@@ -18,7 +18,7 @@ import { PICKER_COLOR_OVERRIDES, PICKER_COLOR_SCHEME } from './pickerTheme';
  * é montado dentro de um <Host> só enquanto está aberto, e quem chama o fecha nos callbacks.
  * O <Host> recebe o tema claro do app (pickerTheme.ts) para não herdar o modo escuro do aparelho.
  */
-export function DateTimeField({ label, value, onChange, error }: DateTimeFieldProps) {
+export function DateTimeField({ label, value, onChange, error, dateOnly }: DateTimeFieldProps) {
   const [open, setOpen] = useState<'date' | 'time' | null>(null);
   const close = () => setOpen(null);
 
@@ -27,7 +27,7 @@ export function DateTimeField({ label, value, onChange, error }: DateTimeFieldPr
       <DateTimeFieldLayout
         label={label}
         dateText={formatDayTitle(value)}
-        timeText={formatTime(value)}
+        timeText={dateOnly ? undefined : formatTime(value)}
         error={error}
         onPressDate={() => setOpen('date')}
         onPressTime={() => setOpen('time')}

@@ -6,7 +6,7 @@ import type { EventDraft } from '@/core/agenda/eventDraft';
 import { createInitialDraft, parseDayParam } from '@/core/agenda/eventDraft';
 import type { ModuleKind } from '@/core/agenda/types';
 import { NEW_EVENT_TYPES } from '@/core/modules/registry';
-import { useModuleEventForm } from '@/modules/eventForms';
+import { acceptsRecurrence, useModuleEventForm } from '@/modules/eventForms';
 
 /**
  * Novo evento: modal aberto pelo + da Agenda, já no dia exibido. O tipo (Geral, Treino, Estudo) é
@@ -35,6 +35,7 @@ export default function NewEventScreen() {
       autoFocusTitle
       typeChoices={{ options: NEW_EVENT_TYPES, onChange: setModuleKind }}
       moduleForm={moduleForm}
+      allowRecurrence={acceptsRecurrence(moduleKind)}
     />
   );
 }

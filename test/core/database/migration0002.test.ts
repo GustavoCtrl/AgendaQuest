@@ -30,7 +30,7 @@ it('v1 → v2 preserva as sessões existentes e preenche as colunas novas com o 
 
   await runMigrations(handle.db, MIGRATIONS);
 
-  expect(LATEST_SCHEMA_VERSION).toBe(2);
+  expect(LATEST_SCHEMA_VERSION).toBeGreaterThanOrEqual(2);
   expect(
     await handle.db.getFirst(
       `SELECT id, topic_id, duration_sec, timer_started_at, duration_is_planned

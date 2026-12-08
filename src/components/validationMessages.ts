@@ -10,6 +10,11 @@ const MESSAGES: Readonly<Record<string, string>> = {
   'endAt:after_start': 'O fim precisa ser depois do início.',
   'endAt:max_span': 'Um evento pode durar no máximo 7 dias.',
   'status:invalid': 'Status inválido.',
+  'recurrence:invalid': 'Repetição inválida.',
+  'recurrenceWeekdays:required': 'Escolha ao menos um dia da semana.',
+  'recurrenceCount:invalid': 'Informe de 1 a 500 vezes.',
+  'recurrenceUntil:before_start': 'O último dia precisa ser depois do início.',
+  'recurrenceUntil:no_occurrence': 'Nenhuma repetição cai até esse dia.',
 };
 
 export const GENERIC_VALIDATION_MESSAGE = 'Valor inválido.';

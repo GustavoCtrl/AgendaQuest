@@ -1,6 +1,6 @@
 import type { EventRow } from '@/core/agenda/eventMapper';
 import { EVENT_COLUMN_NAMES, eventToRow, rowToEvent } from '@/core/agenda/eventMapper';
-import type { AgendaEvent, EventId } from '@/core/agenda/types';
+import type { AgendaEvent, EventId, EventSeriesId } from '@/core/agenda/types';
 import { DataIntegrityError, isAppError } from '@/core/errors';
 
 import { openMigratedTestDatabase } from '../../support/nodeSqlite';
@@ -23,6 +23,9 @@ function validRow(overrides: Partial<EventRow> = {}): EventRow {
     created_at: T - HOUR,
     updated_at: T - HOUR,
     deleted_at: null,
+    series_id: null,
+    occurrence_start: null,
+    series_exception: 0,
     ...overrides,
   };
 }
@@ -50,6 +53,7 @@ describe('eventMapper', () => {
       status: 'scheduled',
       completedAt: null,
       isDemo: true,
+      occurrence: null,
       createdAt: T - HOUR,
       updatedAt: T - HOUR,
       deletedAt: null,
@@ -68,6 +72,7 @@ describe('eventMapper', () => {
       status: 'completed',
       completedAt: T + HOUR,
       isDemo: false,
+      occurrence: { seriesId: 'ser-1' as EventSeriesId, occurrenceStart: T, exception: true },
       createdAt: T,
       updatedAt: T + HOUR,
       deletedAt: T + 2 * HOUR,
@@ -82,6 +87,13 @@ describe('eventMapper', () => {
     ['concluído sem completed_at', { status: 'completed', completed_at: null }],
     ['agendado com completed_at', { status: 'scheduled', completed_at: T }],
     ['is_demo fora de 0/1', { is_demo: 2 }],
+    ['série sem occurrence_start', { series_id: 'ser-1' }],
+    ['occurrence_start sem série', { occurrence_start: T }],
+    ['exceção sem série', { series_exception: 1 }],
+    [
+      'series_exception fora de 0/1',
+      { series_id: 'ser-1', occurrence_start: T, series_exception: 2 },
+    ],
   ])('%s → DataIntegrityError', (_label, overrides) => {
     let caught: unknown;
     try {

@@ -29,6 +29,7 @@ function event(title: string, startAt: number, endAt: number): AgendaEvent {
     status: 'scheduled',
     completedAt: null,
     isDemo: false,
+    occurrence: null,
     createdAt: 0,
     updatedAt: 0,
     deletedAt: null,
