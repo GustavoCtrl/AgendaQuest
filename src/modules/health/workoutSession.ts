@@ -1,6 +1,4 @@
-import { toNameKey } from '@/core/text/nameKey';
-
-import type { WorkoutExercise, WorkoutExerciseId, WorkoutSet } from './types';
+import type { WorkoutExerciseId, WorkoutSet } from './types';
 
 export interface ExerciseSets {
   readonly exerciseId: WorkoutExerciseId;
@@ -31,23 +29,4 @@ export function workoutExercises(
     exerciseId,
     sets: [...list].sort((a, b) => a.setIndex - b.setIndex),
   }));
-}
-
-/** Catálogo filtrado pela busca, sem acento nem maiúscula ("elev" acha "Elevação lateral"). */
-export function searchExercises(
-  catalog: readonly WorkoutExercise[],
-  query: string,
-): WorkoutExercise[] {
-  const key = toNameKey(query);
-  if (key === '') return [...catalog];
-  return catalog.filter((exercise) => toNameKey(exercise.name).includes(key));
-}
-
-/**
- * Oferecer "Criar 'X'": a busca tem texto e nenhum exercício tem exatamente esse nome normalizado
- * (criar "elevacao lateral" com "Elevação lateral" no catálogo daria nome repetido).
- */
-export function canCreateExercise(catalog: readonly WorkoutExercise[], query: string): boolean {
-  const key = toNameKey(query);
-  return key !== '' && !catalog.some((exercise) => toNameKey(exercise.name) === key);
 }

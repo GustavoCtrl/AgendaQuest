@@ -57,10 +57,11 @@ describe('moduleKindLabel', () => {
 });
 
 describe('NEW_EVENT_TYPES', () => {
-  it('Geral é o primeiro (padrão) e Treino vem depois', () => {
+  it('Geral é o primeiro (padrão); depois Treino e Estudo', () => {
     expect(NEW_EVENT_TYPES.map((type) => [type.id, type.label])).toEqual([
       ['general', 'Geral'],
       ['workout', 'Treino'],
+      ['study', 'Estudo'],
     ]);
   });
 
@@ -75,6 +76,9 @@ describe('NEW_EVENT_TYPES', () => {
   it('exemplo de título conforme o tipo; tipo sem exemplo usa o do Geral', () => {
     expect(titlePlaceholder({ moduleType: 'health', kind: 'workout' })).toBe(
       'Ex.: Treino A — peito e tríceps',
+    );
+    expect(titlePlaceholder({ moduleType: 'study', kind: 'study_block' })).toBe(
+      'Ex.: Cálculo — derivadas',
     );
     expect(titlePlaceholder({ moduleType: 'study', kind: 'review' })).toBe(
       titlePlaceholder({ moduleType: 'general', kind: 'generic' }),

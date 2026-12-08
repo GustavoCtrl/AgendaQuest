@@ -38,6 +38,10 @@ interface StudySessionFields extends Timestamps {
   readonly selfRating: ReviewRating | null;
   /** Preenchido ao concluir; null = sessão apenas planejada. */
   readonly studiedAt: EpochMs | null;
+  /** Cronômetro rodando desde este instante; null = parado. Tempo = durationSec + (agora − início). */
+  readonly timerStartedAt: EpochMs | null;
+  /** Concluído sem cronômetro: durationSec é a duração planejada do evento ("(planejado)"). */
+  readonly durationIsPlanned: boolean;
 }
 
 /** Estudo/revisão aponta para um tópico; prática intercalada, para uma disciplina. Exatamente um. */

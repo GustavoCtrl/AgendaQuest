@@ -63,8 +63,8 @@ export interface NewEventType {
 }
 
 /**
- * Tipos que "Novo evento" oferece, na ordem dos botões (o primeiro é o padrão). Estudo entra no
- * Passo 8; medidas corporais ganham um passo próprio depois da recorrência.
+ * Tipos que "Novo evento" oferece, na ordem dos botões (o primeiro é o padrão). Revisão e prática
+ * mista vêm com a repetição espaçada (Fase 2); medidas corporais, depois da recorrência.
  */
 export const NEW_EVENT_TYPES: readonly [NewEventType, ...NewEventType[]] = [
   {
@@ -78,6 +78,12 @@ export const NEW_EVENT_TYPES: readonly [NewEventType, ...NewEventType[]] = [
     label: 'Treino',
     moduleKind: { moduleType: 'health', kind: 'workout' },
     titlePlaceholder: 'Ex.: Treino A — peito e tríceps',
+  },
+  {
+    id: 'study',
+    label: 'Estudo',
+    moduleKind: { moduleType: 'study', kind: 'study_block' },
+    titlePlaceholder: 'Ex.: Cálculo — derivadas',
   },
 ];
 

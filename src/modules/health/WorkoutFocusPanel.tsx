@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { StatusActions } from '@/components/agenda/StatusActions';
+import type { SearchPickerLabels } from '@/components/SearchPicker';
+import { SearchPicker } from '@/components/SearchPicker';
 import { colors, radius, spacing } from '@/components/theme';
 import { isAppError } from '@/core/errors';
 import type { FocusPanelProps } from '@/core/modules/types';
 
 import { ExerciseBlock, setText } from './ExerciseBlock';
-import { ExercisePicker } from './ExercisePicker';
 import type { SetValues } from './setValues';
 import type { WorkoutExercise, WorkoutExerciseId, WorkoutSet } from './types';
 import { useWorkoutExerciseRepository, useWorkoutSetRepository } from './useHealthRepositories';
@@ -19,6 +20,16 @@ interface Workout {
   /** Exercícios na tela, na ordem da tela (ver workoutExercises). */
   readonly shown: readonly WorkoutExerciseId[];
 }
+
+const PICKER_LABELS: SearchPickerLabels = {
+  title: 'Adicionar exercício',
+  placeholder: 'Buscar ou criar (ex.: Supino reto)',
+  empty: 'Nenhum exercício ainda. Digite um nome para criar.',
+  allExcluded: 'Todos os exercícios já estão no treino. Digite um nome para criar outro.',
+  nameExcluded: 'Esse exercício já está no treino.',
+};
+
+const exerciseName = (exercise: WorkoutExercise) => exercise.name;
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -150,10 +161,12 @@ export function WorkoutFocusPanel({ event, onEventChange }: FocusPanelProps) {
       <StatusActions event={event} onEventChange={onEventChange} />
 
       {state.status === 'ready' ? (
-        <ExercisePicker
+        <SearchPicker
           visible={pickerOpen}
-          catalog={state.workout.catalog}
-          excludeIds={new Set(state.workout.shown)}
+          items={state.workout.catalog}
+          nameOf={exerciseName}
+          labels={PICKER_LABELS}
+          excludeIds={new Set<string>(state.workout.shown)}
           onPick={(exercise) => show(exercise.id)}
           onCreate={createExercise}
           onClose={() => setPickerOpen(false)}

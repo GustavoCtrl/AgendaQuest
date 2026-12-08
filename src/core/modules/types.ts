@@ -1,4 +1,7 @@
-import type { AgendaEvent, EventKindOf, ModuleType } from '../agenda/types';
+import type { ReactNode } from 'react';
+
+import type { EventDraft } from '../agenda/eventDraft';
+import type { AgendaEvent, EventId, EventKindOf, ModuleType } from '../agenda/types';
 
 /** Cores pastel do módulo (spec 2: módulos diferenciados por cores suaves). */
 export interface ModuleAppearance {
@@ -31,4 +34,24 @@ export interface FocusPanelProps {
    * devolveu). null = o evento não existe mais (ex.: excluído em outra tela).
    */
   readonly onEventChange: (event: AgendaEvent | null) => void;
+}
+
+/**
+ * A parte do formulário de evento que depende do módulo (src/modules/eventForms): campos extras e
+ * como gravar. Ex.: o bloco de estudo pede disciplina e tópico e grava evento + sessão juntos.
+ */
+export interface ModuleEventForm {
+  /** Dados do módulo para a edição. Na criação é sempre 'ready'. */
+  readonly status: 'loading' | 'error' | 'ready';
+  readonly retry: () => void;
+  /** Campos extras no topo do formulário. `attempted` = já tentou salvar (mostrar os erros). */
+  readonly section: ((attempted: boolean) => ReactNode) | null;
+  /** false = os campos extras ainda não deixam salvar. */
+  readonly valid: boolean;
+  /** Título usado se o campo ficar vazio (aparece como exemplo no campo). null = obrigatório. */
+  readonly titleFallback: string | null;
+  /** Grava o evento novo. Lança ValidationError se o banco recusar. */
+  create(draft: EventDraft): Promise<AgendaEvent>;
+  /** Grava a edição. null = o evento não existe mais. */
+  update(eventId: EventId, draft: EventDraft): Promise<AgendaEvent | null>;
 }

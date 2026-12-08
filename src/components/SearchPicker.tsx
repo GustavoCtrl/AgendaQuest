@@ -2,52 +2,71 @@ import { useRef, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors, radius, spacing } from '@/components/theme';
+import { normalizeDisplayName } from '@/core/database/uniqueName';
+import { canCreateName, searchByName } from '@/core/text/nameSearch';
 
-import type { WorkoutExercise, WorkoutExerciseId } from './types';
-import { canCreateExercise, searchExercises } from './workoutSession';
+import { colors, radius, spacing } from './theme';
 
-interface ExercisePickerProps {
+/** Textos da janela, conforme o que se escolhe (exercício, disciplina, tópico). */
+export interface SearchPickerLabels {
+  /** Cabeçalho, ex.: "Adicionar exercício". */
+  readonly title: string;
+  /** Exemplo no campo de busca, ex.: "Buscar ou criar (ex.: Supino reto)". */
+  readonly placeholder: string;
+  /** Lista vazia e busca em branco. */
+  readonly empty: string;
+  /** Busca em branco, mas tudo o que existe está em `excludeIds`. */
+  readonly allExcluded?: string;
+  /** O nome digitado existe, mas está em `excludeIds`. */
+  readonly nameExcluded?: string;
+}
+
+interface SearchPickerProps<T extends { readonly id: string }> {
   readonly visible: boolean;
-  readonly catalog: readonly WorkoutExercise[];
-  /** Já estão no treino: não aparecem na lista. */
-  readonly excludeIds: ReadonlySet<WorkoutExerciseId>;
-  readonly onPick: (exercise: WorkoutExercise) => void;
+  /** Na ordem em que devem aparecer. */
+  readonly items: readonly T[];
+  readonly nameOf: (item: T) => string;
+  readonly labels: SearchPickerLabels;
+  /** Não aparecem na lista (ex.: exercícios que já estão no treino). */
+  readonly excludeIds?: ReadonlySet<string>;
+  readonly onPick: (item: T) => void;
   /**
-   * Cria o exercício com esse nome e o escolhe. Não lança: quem chama avisa o erro.
+   * Cria um item com esse nome e o escolhe. Não lança: quem chama avisa o erro.
    * false = não criou; a busca fica como está para tentar de novo.
    */
   readonly onCreate: (name: string) => Promise<boolean>;
   readonly onClose: () => void;
 }
 
-/** Janela "Adicionar exercício": busca no catálogo ou cria um novo pelo nome digitado. */
-export function ExercisePicker({
+const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
+
+/** Janela de busca: escolhe um item da lista ou cria um novo pelo nome digitado. */
+export function SearchPicker<T extends { readonly id: string }>({
   visible,
-  catalog,
-  excludeIds,
+  items,
+  nameOf,
+  labels,
+  excludeIds = NO_EXCLUSIONS,
   onPick,
   onCreate,
   onClose,
-}: ExercisePickerProps) {
+}: SearchPickerProps<T>) {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
 
-  const results = searchExercises(catalog, query).filter(
-    (exercise) => !excludeIds.has(exercise.id),
-  );
-  const offerCreate = canCreateExercise(catalog, query);
-  const name = query.trim().replace(/\s+/g, ' ');
+  const results = searchByName(items, query, nameOf).filter((item) => !excludeIds.has(item.id));
+  const offerCreate = canCreateName(items, query, nameOf);
+  const name = normalizeDisplayName(query);
 
   function close() {
     setQuery('');
     onClose();
   }
 
-  function pick(exercise: WorkoutExercise) {
+  function pick(item: T) {
     setQuery('');
-    onPick(exercise);
+    onPick(item);
   }
 
   async function create() {
@@ -67,7 +86,7 @@ export function ExercisePicker({
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
-            Adicionar exercício
+            {labels.title}
           </Text>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={close}>
             <Text style={styles.cancel}>Cancelar</Text>
@@ -77,19 +96,19 @@ export function ExercisePicker({
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Buscar ou criar (ex.: Supino reto)"
+          placeholder={labels.placeholder}
           placeholderTextColor={colors.textMuted}
           autoFocus
           autoCapitalize="sentences"
           returnKeyType="done"
           maxLength={100}
-          accessibilityLabel="Nome do exercício"
+          accessibilityLabel={labels.placeholder}
           style={styles.search}
         />
 
         <FlatList
           data={results}
-          keyExtractor={(exercise) => exercise.id}
+          keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           // Depois dos resultados: com "sup" digitado, o provável é querer o "Supino" que já existe.
@@ -108,7 +127,7 @@ export function ExercisePicker({
           }
           ListEmptyComponent={
             offerCreate ? undefined : (
-              <Text style={styles.empty}>{emptyMessage(catalog.length, name)}</Text>
+              <Text style={styles.empty}>{emptyMessage(labels, items.length, name)}</Text>
             )
           }
           renderItem={({ item }) => (
@@ -117,7 +136,7 @@ export function ExercisePicker({
               onPress={() => pick(item)}
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
-              <Text style={styles.rowText}>{item.name}</Text>
+              <Text style={styles.rowText}>{nameOf(item)}</Text>
             </Pressable>
           )}
         />
@@ -126,12 +145,10 @@ export function ExercisePicker({
   );
 }
 
-/** Lista vazia sem "Criar": busca em branco, ou o nome digitado já está no treino. */
-function emptyMessage(catalogSize: number, name: string): string {
-  if (name !== '') return 'Esse exercício já está no treino.';
-  return catalogSize === 0
-    ? 'Nenhum exercício ainda. Digite um nome para criar.'
-    : 'Todos os exercícios já estão no treino. Digite um nome para criar outro.';
+/** Lista vazia sem "Criar": busca em branco, ou o nome digitado existe mas foi excluído da lista. */
+function emptyMessage(labels: SearchPickerLabels, itemCount: number, name: string): string {
+  if (name !== '') return labels.nameExcluded ?? labels.empty;
+  return itemCount === 0 ? labels.empty : (labels.allExcluded ?? labels.empty);
 }
 
 const styles = StyleSheet.create({

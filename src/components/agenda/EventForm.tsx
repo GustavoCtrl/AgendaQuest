@@ -19,6 +19,7 @@ import type { ModuleKind } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
 import type { NewEventType } from '@/core/modules/registry';
 import { moduleDefinition, titlePlaceholder } from '@/core/modules/registry';
+import type { ModuleEventForm } from '@/core/modules/types';
 
 import { DateTimeField } from '../form/DateTimeField';
 import { HeaderTextButton } from '../HeaderTextButton';
@@ -49,6 +50,8 @@ interface EventFormProps {
     readonly options: readonly NewEventType[];
     readonly onChange: (moduleKind: NewEventType['moduleKind']) => void;
   };
+  /** Campos e regras do módulo (src/modules/eventForms): seção extra no topo e título padrão. */
+  readonly moduleForm?: Pick<ModuleEventForm, 'section' | 'valid' | 'titleFallback'>;
 }
 
 /**
@@ -63,6 +66,7 @@ export function EventForm({
   autoFocusTitle = false,
   footer,
   typeChoices,
+  moduleForm,
 }: EventFormProps) {
   const headerHeight = useHeaderHeight();
   const [draft, setDraft] = useState(initialDraft);
@@ -71,29 +75,45 @@ export function EventForm({
   /** Trava imediata contra toque duplo (o estado só muda no próximo render). */
   const savingRef = useRef(false);
 
-  const issues = validateEventFields(draftFieldsToValidate(draft, moduleKind));
+  const titleFallback = moduleForm?.titleFallback ?? null;
+  // Título igual ao padrão anterior acompanha a troca (ex.: novo tópico na edição);
+  // título digitado à mão fica como está.
+  const [lastFallback, setLastFallback] = useState(titleFallback);
+  if (titleFallback !== lastFallback) {
+    setLastFallback(titleFallback);
+    if (lastFallback !== null && draft.title.trim() === lastFallback) {
+      setDraft((d) => ({ ...d, title: titleFallback ?? '' }));
+    }
+  }
+  // Título vazio com padrão do módulo (ex.: "Cálculo — Derivadas"): vale o padrão.
+  const finalDraft =
+    titleFallback !== null && draft.title.trim() === ''
+      ? { ...draft, title: titleFallback }
+      : draft;
+  const issues = validateEventFields(draftFieldsToValidate(finalDraft, moduleKind));
   const errors = attempted ? messagesByField(issues) : {};
   const definition = moduleDefinition(moduleKind.moduleType);
 
   async function save() {
     if (savingRef.current) return;
     setAttempted(true);
-    if (issues.length > 0) return;
+    if (issues.length > 0 || moduleForm?.valid === false) return;
 
     savingRef.current = true;
     setSaving(true);
     try {
-      await onSubmit(draft);
+      await onSubmit(finalDraft);
     } catch (error) {
       savingRef.current = false;
       setSaving(false);
-      // Validação já foi feita acima; aqui só chega algo inesperado (ex.: falha do banco).
-      if (!isAppError(error, 'validation')) {
-        Alert.alert(
-          'Não foi possível salvar',
-          'As alterações não foram gravadas. Tente novamente.',
-        );
-      }
+      // Os campos já foram validados acima: aqui chega falha do banco ou algo que mudou nele
+      // enquanto a tela estava aberta (ex.: o tópico escolhido foi excluído).
+      Alert.alert(
+        'Não foi possível salvar',
+        isAppError(error, 'validation')
+          ? 'Algum dado mudou enquanto você editava. Confira os campos e tente novamente.'
+          : 'As alterações não foram gravadas. Tente novamente.',
+      );
     }
   }
 
@@ -125,12 +145,14 @@ export function EventForm({
             />
           ) : null}
 
+          {moduleForm?.section?.(attempted)}
+
           <View style={styles.field}>
             <Text style={styles.label}>Título</Text>
             <TextInput
               value={draft.title}
               onChangeText={(title) => setDraft((current) => ({ ...current, title }))}
-              placeholder={titlePlaceholder(moduleKind)}
+              placeholder={titleFallback ?? titlePlaceholder(moduleKind)}
               placeholderTextColor={colors.textMuted}
               autoFocus={autoFocusTitle}
               autoCapitalize="sentences"

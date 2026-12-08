@@ -1,15 +1,6 @@
 import type { EventId } from '@/core/agenda/types';
-import type {
-  WorkoutExercise,
-  WorkoutExerciseId,
-  WorkoutSet,
-  WorkoutSetId,
-} from '@/modules/health/types';
-import {
-  canCreateExercise,
-  searchExercises,
-  workoutExercises,
-} from '@/modules/health/workoutSession';
+import type { WorkoutExerciseId, WorkoutSet, WorkoutSetId } from '@/modules/health/types';
+import { workoutExercises } from '@/modules/health/workoutSession';
 
 const SUPINO = 'ex-supino' as WorkoutExerciseId;
 const REMADA = 'ex-remada' as WorkoutExerciseId;
@@ -30,17 +21,6 @@ function set(exerciseId: WorkoutExerciseId, setIndex: number): WorkoutSet {
     performedAt: nextSet,
     createdAt: nextSet,
     updatedAt: nextSet,
-    deletedAt: null,
-  };
-}
-
-function exercise(id: string, name: string): WorkoutExercise {
-  return {
-    id: id as WorkoutExerciseId,
-    name,
-    muscleGroup: null,
-    createdAt: 0,
-    updatedAt: 0,
     deletedAt: null,
   };
 }
@@ -85,39 +65,5 @@ describe('workoutExercises', () => {
       [SUPINO, [1]],
       [AGACHAMENTO, [1]],
     ]);
-  });
-});
-
-describe('busca no catálogo', () => {
-  const catalog = [
-    exercise('a', 'Agachamento livre'),
-    exercise('b', 'Elevação lateral'),
-    exercise('c', 'Supino reto'),
-  ];
-
-  it('busca vazia devolve o catálogo inteiro', () => {
-    expect(searchExercises(catalog, '  ').map((e) => e.name)).toEqual([
-      'Agachamento livre',
-      'Elevação lateral',
-      'Supino reto',
-    ]);
-  });
-
-  it('ignora acento, maiúscula e espaços sobrando; acha no meio do nome', () => {
-    expect(searchExercises(catalog, ' ELEV ').map((e) => e.name)).toEqual(['Elevação lateral']);
-    expect(searchExercises(catalog, 'elevacao   lat').map((e) => e.name)).toEqual([
-      'Elevação lateral',
-    ]);
-    expect(searchExercises(catalog, 'reto').map((e) => e.name)).toEqual(['Supino reto']);
-    expect(searchExercises(catalog, 'terra')).toEqual([]);
-  });
-
-  it('oferece criar só com texto e sem nome igual (normalizado) no catálogo', () => {
-    expect(canCreateExercise(catalog, '')).toBe(false);
-    expect(canCreateExercise(catalog, '   ')).toBe(false);
-    expect(canCreateExercise(catalog, 'elevacao LATERAL')).toBe(false);
-    expect(canCreateExercise(catalog, 'Elevação')).toBe(true);
-    expect(canCreateExercise(catalog, 'Levantamento terra')).toBe(true);
-    expect(canCreateExercise([], 'Supino')).toBe(true);
   });
 });
