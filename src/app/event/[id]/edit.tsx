@@ -19,6 +19,9 @@ import { useEventSeriesService } from '@/core/agenda/useEventSeriesService';
 import { NEW_EVENT_TYPES } from '@/core/modules/registry';
 import { useModuleEventForm } from '@/modules/eventForms';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 /**
  * Editar evento: modal aberto pelo botão "Editar" do Modo Foco. Módulo e tipo não mudam (spec do
  * repositório); o módulo pode ter campos próprios (ex.: tópico do bloco de estudo). A exclusão é

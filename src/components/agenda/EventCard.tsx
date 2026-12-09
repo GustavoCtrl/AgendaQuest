@@ -48,7 +48,13 @@ export function EventCard({ entry, onPress }: EventCardProps) {
       <View style={[styles.accent, { backgroundColor: appearance.accent }]} />
       <View style={styles.body}>
         <Text style={styles.time}>{time}</Text>
-        <Text style={[styles.title, done && styles.titleDone]} numberOfLines={2}>
+        {/* key: no Android, um Text já na tela que só ganha textDecorationLine muda de cor mas não
+            desenha o risco; um Text novo desenha. */}
+        <Text
+          key={done ? 'done' : 'open'}
+          style={[styles.title, done && styles.titleDone]}
+          numberOfLines={2}
+        >
           {event.title}
         </Text>
         <View style={styles.meta}>

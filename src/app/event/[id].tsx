@@ -14,6 +14,9 @@ import { useAgendaEvent } from '@/core/agenda/useAgendaEvent';
 import { useEventSeries } from '@/core/agenda/useEventSeries';
 import { ModuleFocusPanel } from '@/modules/focusPanels';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 /**
  * Modo Foco (spec 2, Tela 2): aberto ao tocar num evento da agenda. Em cima, o que é comum a todos
  * os módulos; embaixo, as ferramentas do módulo do evento. "Editar" abre o formulário em modal.

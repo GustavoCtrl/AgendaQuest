@@ -4,6 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, radius, spacing } from '@/components/theme';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 /**
  * Tela 3 — Evolução, Personagem e Configurações (spec 2). Personagem, atributos e gráficos
  * são da Fase 2; por enquanto a tela dá acesso às configurações.

@@ -2,6 +2,9 @@ import { NativeTabs } from 'expo-router/native-tabs';
 
 import { colors } from '@/components/theme';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 /**
  * Abas da spec (2 e 6.4): Agenda (Tela 1) e Evolução/Personagem (Tela 3).
  * O Modo Foco (Tela 2, event/[id]) e as configurações (settings/) ficam fora das abas, na pilha raiz.

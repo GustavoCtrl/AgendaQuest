@@ -9,6 +9,9 @@ import { DatabaseProvider } from '@/core/database/DatabaseProvider';
 import { deviceDatabaseSession } from '@/core/database/deviceDatabase';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 export default function RootLayout() {
   return (
     <>

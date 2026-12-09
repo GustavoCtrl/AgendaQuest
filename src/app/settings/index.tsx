@@ -12,6 +12,9 @@ import { runDiagnostics } from '@/core/database/diagnostics';
 import type { ToggleResult } from '@/core/security/appLock';
 import { useAppSetting } from '@/core/settings/useAppSetting';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 const WEEK_START_OPTIONS: readonly { readonly value: WeekStart; readonly label: string }[] = [
   { value: 0, label: 'Domingo' },
   { value: 1, label: 'Segunda' },

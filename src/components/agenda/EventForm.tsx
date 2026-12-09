@@ -21,6 +21,7 @@ import { isAppError } from '@/core/errors';
 import type { NewEventType } from '@/core/modules/registry';
 import {
   moduleDefinition,
+  moduleKindLabel,
   recurrenceForTypeChange,
   titlePlaceholder,
 } from '@/core/modules/registry';
@@ -51,7 +52,7 @@ interface EventFormProps {
   readonly footer?: ReactNode;
   /**
    * Tipos que a pessoa pode escolher (só na criação). Sem isso o tipo é fixo e aparece como
-   * "Módulo: …" no fim do formulário.
+   * "Tipo: Saúde · Treino" no fim do formulário.
    */
   readonly typeChoices?: {
     readonly options: readonly NewEventType[];
@@ -238,7 +239,7 @@ export function EventForm({
           {typeChoices === undefined ? (
             <View style={styles.moduleRow}>
               <View style={[styles.moduleDot, { backgroundColor: definition.appearance.accent }]} />
-              <Text style={styles.moduleText}>Módulo: {definition.label}</Text>
+              <Text style={styles.moduleText}>Tipo: {moduleKindLabel(moduleKind)}</Text>
             </View>
           ) : null}
 

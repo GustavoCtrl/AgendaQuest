@@ -8,6 +8,9 @@ import type { ModuleKind } from '@/core/agenda/types';
 import { NEW_EVENT_TYPES } from '@/core/modules/registry';
 import { useModuleEventForm } from '@/modules/eventForms';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 /**
  * Novo evento: modal aberto pelo + da Agenda, já no dia exibido. O tipo (Geral, Treino, Estudo, Medidas) é
  * escolhido aqui e não muda depois; o módulo pode pedir campos extras (ex.: disciplina e tópico).

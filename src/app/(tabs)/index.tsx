@@ -32,6 +32,9 @@ import { useAppSetting } from '@/core/settings/useAppSetting';
 import type { EventId } from '@/core/agenda/types';
 import type { EpochMs } from '@/core/types/primitives';
 
+/** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
+export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
+
 type ViewMode = 'day' | 'week';
 
 const MODES: readonly SegmentedOption<ViewMode>[] = [
