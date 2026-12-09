@@ -26,6 +26,11 @@ async function pragmaNumber(db: SqlExecutor, name: string): Promise<number> {
   return value;
 }
 
+/** Tamanho do arquivo principal do banco (sem o WAL). */
+export async function databaseSizeBytes(db: SqlExecutor): Promise<number> {
+  return (await pragmaNumber(db, 'page_count')) * (await pragmaNumber(db, 'page_size'));
+}
+
 /**
  * Manutenção silenciosa (spec 6.2): checkpoint do WAL, devolve até 256 páginas livres ao sistema e
  * atualiza as estatísticas do planejador. Cada comando passa pela fila do banco (nunca no meio de
@@ -36,14 +41,13 @@ export async function runMaintenance(db: SqlExecutor, clock: Clock): Promise<Mai
   const freeBefore = await pragmaNumber(db, 'freelist_count');
   for (const pragma of MAINTENANCE_PRAGMAS) await db.exec(pragma);
   const freeAfter = await pragmaNumber(db, 'freelist_count');
-  const pageCount = await pragmaNumber(db, 'page_count');
-  const pageSize = await pragmaNumber(db, 'page_size');
+  const sizeBytes = await databaseSizeBytes(db);
   return {
     at: startedAt,
     durationMs: Math.max(0, clock.now() - startedAt),
     freedPages: Math.max(0, freeBefore - freeAfter),
     freePagesLeft: freeAfter,
-    sizeBytes: pageCount * pageSize,
+    sizeBytes,
   };
 }
 

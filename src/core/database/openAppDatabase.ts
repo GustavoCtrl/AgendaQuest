@@ -113,6 +113,23 @@ export async function openAppDatabase(deps: DatabaseOpenDeps): Promise<AppDataba
   }
 }
 
+/**
+ * Banco descartável e criptografado (teste de desempenho do Passo 10c): a mesma abertura do banco
+ * do app (PRAGMA key, conferência do SQLCipher, pragmas, migrations) com uma chave que quem chama
+ * gera e não guarda. Não fecha a conexão se falhar: isso fica com quem a abriu.
+ */
+export async function openEphemeralDatabase(
+  connection: DatabaseConnection,
+  key: DatabaseKey,
+  migrations: readonly Migration[],
+): Promise<SqlDatabase> {
+  await unlock(connection.executor, key);
+  for (const pragma of CONNECTION_PRAGMAS) await connection.executor.exec(pragma);
+  const db = createSqlDatabase(connection.executor);
+  await runMigrations(db, migrations);
+  return db;
+}
+
 async function resolveDatabaseKey(deps: DatabaseOpenDeps): Promise<DatabaseKey> {
   const stored = await readStoredKey(deps.secrets);
   if (stored !== null) return stored;

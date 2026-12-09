@@ -151,26 +151,35 @@ export function createBodyMeasurementRepository({
     },
 
     async history(before, limit) {
-      // Data de cada medida = início do evento (acompanha se o evento mudar de dia).
+      if (!Number.isSafeInteger(limit) || limit < 1) return new Map();
+      // Data de cada medida = início do evento (acompanha se o evento mudar de dia). O SQL numera
+      // as medidas de cada tipo da mais nova para a mais antiga e só devolve as `limit` primeiras:
+      // o que sai do banco não cresce com o histórico.
       const rows = await db.getAll<{ metric: string; value: number; at: number }>(
-        `SELECT m.metric, m.value, COALESCE(e.start_at, m.measured_at) AS at
-         FROM ${TABLE} m LEFT JOIN events e ON e.id = m.event_id
-         WHERE m.deleted_at IS NULL AND (m.event_id IS NULL OR e.deleted_at IS NULL)
-           AND (m.event_id IS NULL OR m.event_id <> ?)
-           AND (COALESCE(e.start_at, m.measured_at) < ?
-             OR (COALESCE(e.start_at, m.measured_at) = ? AND m.event_id < ?))
-         ORDER BY at DESC, m.event_id DESC`,
-        [before.id, before.startAt, before.startAt, before.id],
+        `SELECT metric, value, at FROM (
+           SELECT m.metric, m.value, m.event_id, COALESCE(e.start_at, m.measured_at) AS at,
+             row_number() OVER (
+               PARTITION BY m.metric
+               ORDER BY COALESCE(e.start_at, m.measured_at) DESC, m.event_id DESC
+             ) AS position
+           FROM ${TABLE} m LEFT JOIN events e ON e.id = m.event_id
+           WHERE m.deleted_at IS NULL AND (m.event_id IS NULL OR e.deleted_at IS NULL)
+             AND (m.event_id IS NULL OR m.event_id <> ?)
+             AND (COALESCE(e.start_at, m.measured_at) < ?
+               OR (COALESCE(e.start_at, m.measured_at) = ? AND m.event_id < ?))
+         )
+         WHERE position <= ?
+         ORDER BY metric, position DESC`,
+        [before.id, before.startAt, before.startAt, before.id, limit],
       );
-      // Vem da mais nova para a mais antiga: guarda as `limit` primeiras e depois inverte.
+      // Já vem da mais antiga para a mais nova dentro de cada medida.
       const found = new Map<BodyMetric, MeasurementPoint[]>();
       for (const row of rows) {
         if (!isBodyMetric(row.metric)) continue;
         const points = found.get(row.metric) ?? [];
-        if (points.length < limit) points.push({ value: row.value, at: row.at });
+        points.push({ value: row.value, at: row.at });
         found.set(row.metric, points);
       }
-      for (const points of found.values()) points.reverse();
       return found;
     },
   };

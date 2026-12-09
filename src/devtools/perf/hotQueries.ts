@@ -1,0 +1,151 @@
+import { addDays, dayWindow, weekWindow } from '@/core/agenda/calendar';
+import { createEventRepository } from '@/core/agenda/eventRepository';
+import { createEventSeriesService } from '@/core/agenda/eventSeries';
+import type { EventId } from '@/core/agenda/types';
+import type { SqlDatabase } from '@/core/database/driver';
+import type { RepositoryDependencies } from '@/core/database/repository';
+import { createBodyMeasurementRepository } from '@/modules/health/bodyMeasurementRepository';
+import { createWorkoutExerciseRepository } from '@/modules/health/exerciseRepository';
+import type { WorkoutExerciseId } from '@/modules/health/types';
+import { createWorkoutSetRepository } from '@/modules/health/workoutSetRepository';
+import { seriesModuleHooks } from '@/modules/seriesHooks';
+import { createStudySessionRepository } from '@/modules/study/studySessionRepository';
+import { createStudySubjectRepository } from '@/modules/study/subjectRepository';
+import type { StudyTopicId } from '@/modules/study/types';
+
+/** Meta do Passo 10: cada consulta das telas em menos de 50 ms no aparelho. */
+export const QUERY_TARGET_MS = 50;
+
+export interface HotQuery {
+  /** Nome mostrado no teste do aparelho. */
+  readonly name: string;
+  readonly run: () => Promise<unknown>;
+}
+
+export interface QueryTiming {
+  readonly name: string;
+  readonly medianMs: number;
+  readonly maxMs: number;
+}
+
+interface EventSample {
+  readonly id: EventId;
+  readonly startAt: number;
+}
+
+async function latestPast(
+  deps: RepositoryDependencies,
+  kind: string,
+  extra = '',
+): Promise<{ id: string; start_at: number } | null> {
+  return deps.db.getFirst<{ id: string; start_at: number }>(
+    `SELECT id, start_at FROM events
+     WHERE deleted_at IS NULL AND kind = ? AND status = 'completed' AND start_at <= ? ${extra}
+     ORDER BY start_at DESC LIMIT 1`,
+    [kind, deps.clock.now()],
+  );
+}
+
+/**
+ * As consultas que as telas fazem o tempo todo, pelos repositórios de verdade (o mesmo SQL do
+ * app), sobre os dados já gravados. Os exemplos (o treino mais recente, etc.) são escolhidos aqui,
+ * fora da medição.
+ */
+export async function prepareHotQueries(
+  deps: RepositoryDependencies & { readonly db: SqlDatabase },
+): Promise<HotQuery[]> {
+  const now = deps.clock.now();
+  const events = createEventRepository(deps);
+  const series = createEventSeriesService(deps, seriesModuleHooks);
+  const sets = createWorkoutSetRepository(deps);
+  const body = createBodyMeasurementRepository(deps);
+  const sessions = createStudySessionRepository(deps);
+  const exercises = createWorkoutExerciseRepository(deps);
+  const subjects = createStudySubjectRepository(deps);
+
+  const workoutRow = await latestPast(deps, 'workout');
+  const bodyRow = await latestPast(deps, 'body_check');
+  const studyRow = await latestPast(deps, 'study_block');
+  if (workoutRow === null || bodyRow === null || studyRow === null) {
+    throw new Error('the database has no completed workout, body check or study block');
+  }
+  const workout: EventSample = { id: workoutRow.id as EventId, startAt: workoutRow.start_at };
+  const bodyCheck: EventSample = { id: bodyRow.id as EventId, startAt: bodyRow.start_at };
+  const exerciseRow = await deps.db.getFirst<{ exercise_id: string }>(
+    'SELECT exercise_id FROM workout_sets WHERE event_id = ? AND deleted_at IS NULL LIMIT 1',
+    [workout.id],
+  );
+  const topicRow = await deps.db.getFirst<{ topic_id: string }>(
+    'SELECT topic_id FROM study_sessions WHERE event_id = ? AND topic_id IS NOT NULL',
+    [studyRow.id],
+  );
+  if (exerciseRow === null || topicRow === null) {
+    throw new Error('the sample workout or study block has no data');
+  }
+  const exerciseId = exerciseRow.exercise_id as WorkoutExerciseId;
+  const topicId = topicRow.topic_id as StudyTopicId;
+  const thisWeek = weekWindow(now, 0);
+  const weekIds = (await events.listInWindow(thisWeek)).map((event) => event.id);
+
+  return [
+    // Piso: o custo fixo de uma ida e volta ao banco, sem trabalho de SQL. As outras somam a isso
+    // uma vez por comando que fazem.
+    { name: 'Banco: consulta vazia (custo fixo)', run: () => deps.db.getFirst('SELECT 1 AS one') },
+    { name: 'Agenda: hoje', run: () => events.listInWindow(dayWindow(now)) },
+    { name: 'Agenda: semana', run: () => events.listInWindow(thisWeek) },
+    {
+      name: 'Agenda: semana de 1 ano atrás',
+      run: () => events.listInWindow(weekWindow(addDays(now, -365), 0)),
+    },
+    // A agenda confere o horizonte das repetições a cada semana mostrada.
+    {
+      name: 'Séries: conferir repetições',
+      run: () => series.materializeUntil(thisWeek.end),
+    },
+    {
+      name: 'Séries: repetições com registros (semana)',
+      run: () => seriesModuleHooks.hasData(deps.db, weekIds),
+    },
+    {
+      name: 'Treino: última sessão do exercício',
+      run: () => sets.lastSession(exerciseId, workout),
+    },
+    { name: 'Treino: séries do treino', run: () => sets.listForEvent(workout.id) },
+    { name: 'Treino: lista de exercícios', run: () => exercises.list() },
+    { name: 'Medidas: histórico (5 por medida)', run: () => body.history(bodyCheck, 5) },
+    {
+      name: 'Estudo: histórico do tópico',
+      run: () => sessions.topicHistory(topicId, studyRow.id as EventId),
+    },
+    { name: 'Estudo: lista de disciplinas', run: () => subjects.list() },
+  ];
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value =
+    sorted.length % 2 === 1
+      ? sorted[middle]
+      : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+  return value ?? 0;
+}
+
+/** Uma rodada de aquecimento e depois `runs` medições de cada consulta, uma por vez. */
+export async function measureHotQueries(
+  queries: readonly HotQuery[],
+  runs = 7,
+): Promise<QueryTiming[]> {
+  const timings: QueryTiming[] = [];
+  for (const query of queries) {
+    await query.run();
+    const samples: number[] = [];
+    for (let index = 0; index < runs; index += 1) {
+      const start = performance.now();
+      await query.run();
+      samples.push(performance.now() - start);
+    }
+    timings.push({ name: query.name, medianMs: median(samples), maxMs: Math.max(...samples) });
+  }
+  return timings;
+}

@@ -37,8 +37,13 @@ module.exports = defineConfig([
           zones: [
             {
               target: './src/core',
-              from: ['./src/modules', './src/components', './src/app'],
+              from: ['./src/modules', './src/components', './src/app', './src/devtools'],
               message: 'core/ é a base: não pode depender de modules/, components/ ou app/.',
+            },
+            {
+              target: ['./src/components', './src/modules'],
+              from: './src/devtools',
+              message: 'devtools/ é só para desenvolvimento: usado pelas telas de dev em app/.',
             },
             {
               target: './src/components',

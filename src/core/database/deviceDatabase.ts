@@ -2,13 +2,17 @@ import * as Crypto from 'expo-crypto';
 import { File } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 
+import { DATABASE_KEY_BYTES, databaseKeyFromBytes } from '../security/databaseKey';
 import { expoSecretStore } from '../security/expoSecretStore';
-import type { RunResult, SqlExecutor, SqlParams, SqlValue } from './driver';
+import type { RunResult, SqlDatabase, SqlExecutor, SqlParams, SqlValue } from './driver';
 import { MIGRATIONS } from './migrations';
 import type { DatabasePlatform } from './openAppDatabase';
-import { createDatabaseSession } from './openAppDatabase';
+import { createDatabaseSession, openEphemeralDatabase } from './openAppDatabase';
 
 export const DATABASE_FILE_NAME = 'agendaquest.db';
+
+/** Banco descartável do teste de desempenho (Passo 10c). Nunca o banco do usuário. */
+export const SCRATCH_DATABASE_FILE_NAME = 'agendaquest-perf.db';
 
 /** O SQLite em modo WAL mantém dois arquivos auxiliares que precisam acompanhar o principal. */
 const DATABASE_FILE_SUFFIXES = ['', '-wal', '-shm'] as const;
@@ -74,3 +78,36 @@ export const deviceDatabaseSession = createDatabaseSession({
   migrations: MIGRATIONS,
   verifyChecksums: __DEV__,
 });
+
+function deleteScratchFiles(): void {
+  for (const fileSuffix of DATABASE_FILE_SUFFIXES) {
+    const file = databaseFile(`${SCRATCH_DATABASE_FILE_NAME}${fileSuffix}`);
+    if (file.exists) file.delete();
+  }
+}
+
+/**
+ * Abre um banco descartável, criptografado com uma chave aleatória que não é guardada, ao lado do
+ * banco do app (que não é tocado). Apaga a sobra de um teste interrompido antes de criar.
+ * `close` fecha e apaga o arquivo.
+ */
+export async function openScratchDatabase(): Promise<{
+  readonly db: SqlDatabase;
+  close(): Promise<void>;
+}> {
+  deleteScratchFiles();
+  const key = databaseKeyFromBytes(await Crypto.getRandomBytesAsync(DATABASE_KEY_BYTES));
+  const database = await SQLite.openDatabaseAsync(SCRATCH_DATABASE_FILE_NAME);
+  const close = async () => {
+    await database.closeAsync();
+    deleteScratchFiles();
+  };
+  try {
+    const executor = expoSqliteExecutor(database);
+    const db = await openEphemeralDatabase({ executor, close }, key, MIGRATIONS);
+    return { db, close };
+  } catch (error) {
+    await close().catch(() => undefined);
+    throw error;
+  }
+}

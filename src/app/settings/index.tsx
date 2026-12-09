@@ -8,11 +8,20 @@ import { colors, radius, spacing } from '@/components/theme';
 import type { WeekStart } from '@/core/agenda/calendar';
 import { useMaintenanceRunner } from '@/core/database/DatabaseMaintenance';
 import { useDatabase } from '@/core/database/DatabaseProvider';
+import { openScratchDatabase } from '@/core/database/deviceDatabase';
 import type { DiagnosticCheck } from '@/core/database/diagnostics';
 import { runDiagnostics } from '@/core/database/diagnostics';
 import type { ToggleResult } from '@/core/security/appLock';
 import type { MaintenanceReport } from '@/core/settings/types';
 import { useAppSetting } from '@/core/settings/useAppSetting';
+import { QUERY_TARGET_MS } from '@/devtools/perf/hotQueries';
+import type { PerfReport, PerfStage } from '@/devtools/perf/perfTest';
+import {
+  PERF_STAGE_TEXT,
+  perfSummaryText,
+  runPerfTest,
+  timingText,
+} from '@/devtools/perf/perfTest';
 
 /** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
 export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
@@ -65,6 +74,7 @@ export default function SettingsScreen() {
 
         {__DEV__ ? <DiagnosticsSection /> : null}
         {__DEV__ ? <MaintenanceSection /> : null}
+        {__DEV__ ? <PerfTestSection /> : null}
       </ScrollView>
     </>
   );
@@ -238,6 +248,81 @@ function MaintenanceSection() {
           onPress={runNow}
         >
           <Text style={styles.secondaryButtonText}>{running ? 'Rodando…' : 'Rodar agora'}</Text>
+        </Pressable>
+      </View>
+    </>
+  );
+}
+
+type PerfState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'running'; readonly stage: PerfStage }
+  | { readonly kind: 'done'; readonly report: PerfReport }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/**
+ * Só em desenvolvimento (Passo 10c): 2 anos de dados sintéticos num banco descartável e
+ * criptografado, separado do banco do app, que é apagado no fim. Mede as consultas das telas.
+ */
+function PerfTestSection() {
+  const [state, setState] = useState<PerfState>({ kind: 'idle' });
+
+  function run() {
+    setState({ kind: 'running', stage: 'opening' });
+    runPerfTest(openScratchDatabase, Date.now(), (stage) => setState({ kind: 'running', stage }))
+      .then((report) => setState({ kind: 'done', report }))
+      .catch((error: unknown) => setState({ kind: 'failed', message: String(error) }));
+  }
+
+  const running = state.kind === 'running';
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Teste de desempenho (desenvolvimento)</Text>
+      <View style={styles.card}>
+        <Text style={styles.detail}>
+          {`Cria 2 anos de dados num banco separado e descartável (o seu banco não é tocado), mede as consultas das telas e apaga tudo. Meta: menos de ${QUERY_TARGET_MS} ms cada.`}
+        </Text>
+        {state.kind === 'running' ? (
+          <Text style={styles.label}>{PERF_STAGE_TEXT[state.stage]}</Text>
+        ) : null}
+        {state.kind === 'failed' ? (
+          <Text style={[styles.detail, { color: colors.danger }]} selectable>
+            {state.message}
+          </Text>
+        ) : null}
+        {state.kind === 'done' ? (
+          <>
+            <Text style={styles.detail} selectable>
+              {perfSummaryText(state.report)}
+            </Text>
+            {state.report.timings.map((timing) => {
+              const ok = timing.medianMs < QUERY_TARGET_MS;
+              return (
+                <View key={timing.name} style={styles.check}>
+                  <Text style={[styles.checkMark, { color: ok ? colors.success : colors.danger }]}>
+                    {ok ? '✓' : '✗'}
+                  </Text>
+                  <View style={styles.checkBody}>
+                    <Text style={styles.label}>{timing.name}</Text>
+                    <Text style={styles.detail} selectable>
+                      {timingText(timing)}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: running }}
+          disabled={running}
+          style={styles.secondaryButton}
+          onPress={run}
+        >
+          <Text style={styles.secondaryButtonText}>
+            {running ? 'Rodando…' : state.kind === 'idle' ? 'Rodar teste' : 'Rodar de novo'}
+          </Text>
         </Pressable>
       </View>
     </>

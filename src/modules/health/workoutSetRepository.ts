@@ -183,15 +183,20 @@ export function createWorkoutSetRepository({
     },
 
     async lastSession(exerciseId, before) {
+      // Desce pelos treinos a partir de `before` (índice de módulo + início) e para no primeiro
+      // que tem séries do exercício: o custo não cresce com o histórico.
       const previous = await db.getFirst<{ event_id: string; start_at: number }>(
-        `SELECT s.event_id, e.start_at
-         FROM ${TABLE} s JOIN events e ON e.id = s.event_id
-         WHERE s.exercise_id = ? AND s.deleted_at IS NULL AND e.deleted_at IS NULL
-           AND s.event_id <> ?
-           AND (e.start_at < ? OR (e.start_at = ? AND e.id < ?))
+        `SELECT e.id AS event_id, e.start_at FROM events e
+         WHERE e.deleted_at IS NULL AND e.module_type = 'health' AND e.kind = 'workout'
+           AND e.id <> ?
+           AND e.start_at <= ? AND (e.start_at < ? OR e.id < ?)
+           AND EXISTS (
+             SELECT 1 FROM ${TABLE} s
+             WHERE s.event_id = e.id AND s.exercise_id = ? AND s.deleted_at IS NULL
+           )
          ORDER BY e.start_at DESC, e.id DESC
          LIMIT 1`,
-        [exerciseId, before.id, before.startAt, before.startAt, before.id],
+        [before.id, before.startAt, before.startAt, before.id, exerciseId],
       );
       if (previous === null) return null;
 
