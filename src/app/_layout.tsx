@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { DatabaseErrorScreen } from '@/components/DatabaseErrorScreen';
 import { AppLockProvider } from '@/components/security/AppLockProvider';
 import { SeriesHooksProvider } from '@/core/agenda/SeriesHooksProvider';
+import { DatabaseMaintenance } from '@/core/database/DatabaseMaintenance';
 import { DatabaseProvider } from '@/core/database/DatabaseProvider';
 import { deviceDatabaseSession } from '@/core/database/deviceDatabase';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
@@ -20,6 +21,8 @@ export default function RootLayout() {
         opening={<View style={styles.opening} />}
         renderFailure={(error, actions) => <DatabaseErrorScreen error={error} actions={actions} />}
       >
+        {/* Manutenção silenciosa do banco: depois de abrir e ao ir para segundo plano. */}
+        <DatabaseMaintenance />
         <AppLockProvider>
           {/* Os módulos entram nas séries de eventos (sessão de cada repetição de estudo...). */}
           <SeriesHooksProvider hooks={seriesModuleHooks}>

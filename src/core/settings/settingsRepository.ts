@@ -1,6 +1,6 @@
 import type { RepositoryDependencies } from '../database/repository';
 import { DataIntegrityError, ValidationError } from '../errors';
-import type { AppSettingKey, AppSettings } from './types';
+import type { AppSettingKey, AppSettings, MaintenanceReport } from './types';
 import { DEFAULT_APP_SETTINGS } from './types';
 
 /**
@@ -15,7 +15,20 @@ const VALIDATORS: { readonly [K in AppSettingKey]: (value: unknown) => value is 
   'health.proteinGoalG': (value): value is number | null =>
     value === null || (Number.isInteger(value) && (value as number) >= 0),
   'security.appLock': (value): value is boolean => typeof value === 'boolean',
+  'maintenance.lastRun': (value): value is MaintenanceReport | null =>
+    value === null || isMaintenanceReport(value),
 };
+
+function isMaintenanceReport(value: unknown): value is MaintenanceReport {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return ['at', 'durationMs', 'freedPages', 'freePagesLeft', 'sizeBytes'].every(
+    (field) =>
+      typeof record[field] === 'number' &&
+      Number.isFinite(record[field]) &&
+      (record[field] as number) >= 0,
+  );
+}
 
 export interface SettingsRepository {
   /** Valor salvo ou o padrão de DEFAULT_APP_SETTINGS. Valor salvo inválido → DataIntegrityError. */

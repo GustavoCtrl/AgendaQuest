@@ -6,10 +6,12 @@ import { authFailureMessage, NO_DEVICE_LOCK_MESSAGE } from '@/components/securit
 import { useAppLock } from '@/components/security/AppLockProvider';
 import { colors, radius, spacing } from '@/components/theme';
 import type { WeekStart } from '@/core/agenda/calendar';
+import { useMaintenanceRunner } from '@/core/database/DatabaseMaintenance';
 import { useDatabase } from '@/core/database/DatabaseProvider';
 import type { DiagnosticCheck } from '@/core/database/diagnostics';
 import { runDiagnostics } from '@/core/database/diagnostics';
 import type { ToggleResult } from '@/core/security/appLock';
+import type { MaintenanceReport } from '@/core/settings/types';
 import { useAppSetting } from '@/core/settings/useAppSetting';
 
 /** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
@@ -62,6 +64,7 @@ export default function SettingsScreen() {
         <SecuritySection />
 
         {__DEV__ ? <DiagnosticsSection /> : null}
+        {__DEV__ ? <MaintenanceSection /> : null}
       </ScrollView>
     </>
   );
@@ -169,6 +172,72 @@ function DiagnosticsSection() {
         )}
         <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={run}>
           <Text style={styles.secondaryButtonText}>Rodar novamente</Text>
+        </Pressable>
+      </View>
+    </>
+  );
+}
+
+const dateTimeFormat = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** "08/12, 21:30 · 4 ms · liberou 12 páginas (restam 0) · banco com 1,2 MB". */
+function maintenanceText(report: MaintenanceReport): string {
+  const size = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(
+    report.sizeBytes / (1024 * 1024),
+  );
+  return [
+    dateTimeFormat.format(report.at),
+    `${report.durationMs} ms`,
+    `liberou ${report.freedPages} páginas (restam ${report.freePagesLeft})`,
+    `banco com ${size} MB`,
+  ].join(' · ');
+}
+
+/** Só em desenvolvimento: última manutenção silenciosa e um botão para rodar na hora. */
+function MaintenanceSection() {
+  const lastRun = useAppSetting('maintenance.lastRun');
+  const runner = useMaintenanceRunner();
+  const [running, setRunning] = useState(false);
+
+  function runNow() {
+    setRunning(true);
+    runner
+      .run({ force: true })
+      .then(
+        () => lastRun.reload(),
+        (error: unknown) => Alert.alert('Manutenção falhou', String(error)),
+      )
+      .finally(() => setRunning(false));
+  }
+
+  const state = lastRun.state;
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Manutenção do banco (desenvolvimento)</Text>
+      <View style={styles.card}>
+        <Text style={styles.label}>Última execução</Text>
+        <Text style={styles.detail} selectable>
+          {state.status === 'loading'
+            ? 'Carregando…'
+            : state.status === 'error'
+              ? String(state.error)
+              : state.value === null
+                ? 'Ainda não rodou (roda 30 s depois de abrir o app ou ao sair dele, a cada 6 h).'
+                : maintenanceText(state.value)}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: running }}
+          disabled={running}
+          style={styles.secondaryButton}
+          onPress={runNow}
+        >
+          <Text style={styles.secondaryButtonText}>{running ? 'Rodando…' : 'Rodar agora'}</Text>
         </Pressable>
       </View>
     </>

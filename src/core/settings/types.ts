@@ -1,3 +1,5 @@
+import type { EpochMs } from '../types/primitives';
+
 /**
  * Preferências NÃO sensíveis, persistidas em `app_settings` (um JSON por chave) e incluídas no backup.
  * Segredos (chave do banco, API keys BYOK) ficam só no SecureStore (Keystore/Keychain), nunca aqui.
@@ -14,6 +16,23 @@ export interface AppSettings {
    * interface: não muda a chave do banco. Ligar/desligar exige autenticação (core/security/appLock).
    */
   readonly 'security.appLock': boolean;
+  /**
+   * Estado interno, não preferência: última manutenção silenciosa do banco (espaçar as execuções
+   * em 6 h e mostrar no diagnóstico). null = nunca rodou.
+   */
+  readonly 'maintenance.lastRun': MaintenanceReport | null;
+}
+
+/** Resultado de uma manutenção silenciosa do banco (core/database/maintenance). */
+export interface MaintenanceReport {
+  readonly at: EpochMs;
+  readonly durationMs: number;
+  /** Páginas livres devolvidas ao sistema (encolhe o arquivo). */
+  readonly freedPages: number;
+  /** Páginas livres que ficaram para as próximas (incremental_vacuum libera até 256 por vez). */
+  readonly freePagesLeft: number;
+  /** Tamanho do banco depois da manutenção. */
+  readonly sizeBytes: number;
 }
 
 export type AppSettingKey = keyof AppSettings;
@@ -24,4 +43,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   'health.sleepGoalHours': 8,
   'health.proteinGoalG': null,
   'security.appLock': false,
+  'maintenance.lastRun': null,
 };

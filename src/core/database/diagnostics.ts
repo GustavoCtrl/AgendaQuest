@@ -19,6 +19,7 @@ export async function runDiagnostics(db: SqlDatabase): Promise<DiagnosticCheck[]
   return [
     await checkCipher(db),
     await checkSchema(db),
+    await checkAutoVacuum(db),
     checkNameKeyNormalization(),
     await checkUniqueViolationMessage(db),
   ];
@@ -43,6 +44,25 @@ async function checkSchema(db: SqlDatabase): Promise<DiagnosticCheck> {
     label: 'Schema do banco',
     ok: version === LATEST_SCHEMA_VERSION,
     detail: `v${version} (app espera v${LATEST_SCHEMA_VERSION})`,
+  };
+}
+
+/**
+ * A manutenção só devolve espaço ao sistema com auto_vacuum = INCREMENTAL, que só vale se foi
+ * ligado antes da primeira tabela (CONNECTION_PRAGMAS). Mostra o que o arquivo realmente tem.
+ */
+async function checkAutoVacuum(db: SqlDatabase): Promise<DiagnosticCheck> {
+  const row = await db.getFirst<{ auto_vacuum: number }>('PRAGMA auto_vacuum;');
+  const mode = row?.auto_vacuum ?? -1;
+  const names: Readonly<Record<number, string>> = {
+    0: 'desligado',
+    1: 'completo',
+    2: 'incremental',
+  };
+  return {
+    label: 'Auto vacuum',
+    ok: mode === 2,
+    detail: names[mode] ?? `desconhecido (${mode})`,
   };
 }
 

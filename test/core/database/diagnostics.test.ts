@@ -16,6 +16,7 @@ describe('runDiagnostics (no Node, sem SQLCipher)', () => {
     expect(checks.map((check) => [check.label, check.ok])).toEqual([
       ['Criptografia (SQLCipher)', false], // node:sqlite não tem SQLCipher; no aparelho deve passar
       ['Schema do banco', true],
+      ['Auto vacuum', true],
       ['Normalização de nomes', true],
       ['Nome duplicado (mensagem do driver)', true],
     ]);
