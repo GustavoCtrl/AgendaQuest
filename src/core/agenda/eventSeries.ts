@@ -1,6 +1,7 @@
 import type { SqlDatabase, SqlExecutor } from '../database/driver';
 import type { RepositoryDependencies } from '../database/repository';
 import { DataIntegrityError, ValidationError } from '../errors';
+import { revokeEventXp } from '../gamification/eventXp';
 import type { EpochMs, SoftDeletable, Timestamps } from '../types/primitives';
 import { addDays, startOfDay } from './calendar';
 import type { EventRow } from './eventMapper';
@@ -531,7 +532,10 @@ export function createEventSeriesService(
           }
         }
         // A linha excluída fica: a repetição não é recriada quando o horizonte avança.
-        return createEventRepository(scoped(tx)).softDelete(eventId);
+        const deleted = await createEventRepository(scoped(tx)).softDelete(eventId);
+        // Concluído e excluído: sai só o XP que este evento deu (decisão do Passo 11).
+        if (deleted) await revokeEventXp(scoped(tx), eventId);
+        return deleted;
       });
     },
   };

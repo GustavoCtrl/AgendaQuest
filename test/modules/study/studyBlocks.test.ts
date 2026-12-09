@@ -2,6 +2,7 @@ import type { EventRepository } from '@/core/agenda/eventRepository';
 import { createEventRepository } from '@/core/agenda/eventRepository';
 import type { EventId } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
+import { createXpLedgerRepository } from '@/core/gamification/xpLedgerRepository';
 import type { EpochMs } from '@/core/types/primitives';
 import type { StudyCaptureDraft } from '@/modules/study/studyCapture';
 import { EMPTY_CAPTURE } from '@/modules/study/studyCapture';
@@ -14,6 +15,7 @@ import {
   STUDY_SESSION_COLUMN_NAMES,
 } from '@/modules/study/studySessionRepository';
 import { STUDY_SESSION_CONTENT_COLUMN_NAMES } from '@/modules/study/studySessionContentRepository';
+import { studyXpRewards } from '@/modules/study/studyXp';
 import { createStudySubjectRepository } from '@/modules/study/subjectRepository';
 import type { StudyTopicRepository } from '@/modules/study/topicRepository';
 import { createStudyTopicRepository } from '@/modules/study/topicRepository';
@@ -409,6 +411,42 @@ describe('Captura Ativa e Concluir', () => {
       timerStartedAt: null,
     });
     expect((await blocks.content(event.id))?.blankSummary).toBe(FULL.blankSummary);
+  });
+
+  it('Concluir dá Intelecto (estudo, Resumo, Feynman) e Disciplina; Reabrir tira tudo', async () => {
+    const ledger = createXpLedgerRepository(harness.deps);
+    const event = await blocks.create(blockFields(), limits.id);
+
+    const done = await blocks.conclude(event.id, FULL);
+    expect(done?.xp.granted.map((entry) => [entry.sourceType, entry.amount])).toEqual([
+      ['event_completed', 5],
+      ['study_completed', 15],
+      ['blank_summary', 10],
+      ['feynman_explanation', 10],
+    ]);
+    expect(await ledger.totals()).toEqual({ strength: 0, intellect: 35, discipline: 5 });
+
+    const reopened = await blocks.reopen(event.id);
+    expect(reopened?.xp.revoked).toHaveLength(4);
+    expect(await ledger.totals()).toEqual({ strength: 0, intellect: 0, discipline: 0 });
+  });
+
+  it('Iniciar, pausar e pular não dão XP', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    await blocks.startTimer(event.id);
+    await blocks.pauseTimer(event.id);
+    const skipped = await blocks.skip(event.id);
+    expect(skipped?.xp).toEqual({ granted: [], revoked: [] });
+    expect(await createXpLedgerRepository(harness.deps).ledgerTotals()).toEqual({
+      strength: 0,
+      intellect: 0,
+      discipline: 0,
+    });
+  });
+
+  it('studyXpRewards: bloco ainda não concluído não rende Intelecto', async () => {
+    const event = await blocks.create(blockFields(), limits.id);
+    expect(await studyXpRewards(harness.deps, event)).toEqual([]);
   });
 
   it('Concluir com o cronômetro rodando para e grava o tempo medido', async () => {

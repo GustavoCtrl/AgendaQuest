@@ -1,4 +1,7 @@
 import { isAppError } from '../errors';
+import { levelProgress } from '../gamification/level';
+import type { AttributeXp } from '../gamification/types';
+import { totalXp, xpTotalsFromCache, xpTotalsFromLedger } from '../gamification/xpLedgerRepository';
 import { toNameKey } from '../text/nameKey';
 import type { SqlDatabase, SqlExecutor } from './driver';
 import { LATEST_SCHEMA_VERSION } from './migrations';
@@ -20,6 +23,7 @@ export async function runDiagnostics(db: SqlDatabase): Promise<DiagnosticCheck[]
     await checkCipher(db),
     await checkSchema(db),
     await checkAutoVacuum(db),
+    await checkXpTotals(db),
     checkNameKeyNormalization(),
     await checkUniqueViolationMessage(db),
   ];
@@ -63,6 +67,28 @@ async function checkAutoVacuum(db: SqlDatabase): Promise<DiagnosticCheck> {
     label: 'Auto vacuum',
     ok: mode === 2,
     detail: names[mode] ?? `desconhecido (${mode})`,
+  };
+}
+
+/**
+ * Os totais do personagem (cache em character_stats, atualizado a cada conquista) batem com a soma
+ * do livro-razão de XP (a fonte da verdade)?
+ */
+async function checkXpTotals(db: SqlDatabase): Promise<DiagnosticCheck> {
+  const cache = await xpTotalsFromCache(db);
+  const ledger = await xpTotalsFromLedger(db);
+  const text = (xp: AttributeXp) =>
+    `Força ${xp.strength} · Intelecto ${xp.intellect} · Disciplina ${xp.discipline}`;
+  const ok =
+    cache.strength === ledger.strength &&
+    cache.intellect === ledger.intellect &&
+    cache.discipline === ledger.discipline;
+  return {
+    label: 'XP do personagem',
+    ok,
+    detail: ok
+      ? `${text(cache)} (nível ${levelProgress(totalXp(cache)).level})`
+      : `totais ${text(cache)}, livro-razão ${text(ledger)}`,
   };
 }
 

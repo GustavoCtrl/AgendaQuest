@@ -8,7 +8,10 @@ import { SeriesHooksProvider } from '@/core/agenda/SeriesHooksProvider';
 import { DatabaseMaintenance } from '@/core/database/DatabaseMaintenance';
 import { DatabaseProvider } from '@/core/database/DatabaseProvider';
 import { deviceDatabaseSession } from '@/core/database/deviceDatabase';
+import { XpBackfill } from '@/core/gamification/XpBackfill';
+import { XpRewardsProvider } from '@/core/gamification/XpRewardsProvider';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
+import { moduleXpRewards } from '@/modules/xpRewards';
 
 /** Erro inesperado ao desenhar esta tela: mensagem amigável e "Tentar de novo". */
 export { ScreenError as ErrorBoundary } from '@/components/ScreenError';
@@ -23,22 +26,29 @@ export default function RootLayout() {
       >
         {/* Manutenção silenciosa do banco: depois de abrir e ao ir para segundo plano. */}
         <DatabaseMaintenance />
-        <AppLockProvider>
-          {/* Os módulos entram nas séries de eventos (sessão de cada repetição de estudo...). */}
-          <SeriesHooksProvider hooks={seriesModuleHooks}>
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen
-                name="event/new"
-                options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
-              />
-              <Stack.Screen name="event/[id]" options={{ headerShown: true, title: 'Modo Foco' }} />
-              <Stack.Screen
-                name="event/[id]/edit"
-                options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
-              />
-            </Stack>
-          </SeriesHooksProvider>
-        </AppLockProvider>
+        {/* XP de cada módulo ao concluir; o retroativo roda uma única vez. */}
+        <XpRewardsProvider rewards={moduleXpRewards}>
+          <XpBackfill />
+          <AppLockProvider>
+            {/* Os módulos entram nas séries de eventos (sessão de cada repetição de estudo...). */}
+            <SeriesHooksProvider hooks={seriesModuleHooks}>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen
+                  name="event/new"
+                  options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
+                />
+                <Stack.Screen
+                  name="event/[id]"
+                  options={{ headerShown: true, title: 'Modo Foco' }}
+                />
+                <Stack.Screen
+                  name="event/[id]/edit"
+                  options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
+                />
+              </Stack>
+            </SeriesHooksProvider>
+          </AppLockProvider>
+        </XpRewardsProvider>
       </DatabaseProvider>
       <StatusBar style="dark" />
     </>

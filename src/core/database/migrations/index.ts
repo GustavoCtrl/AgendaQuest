@@ -4,6 +4,7 @@ import { migration0003EventSeries } from './0003_event_series';
 import { migration0004EventSeriesMonthDay } from './0004_event_series_month_day';
 import { migration0005StudySeries } from './0005_study_series';
 import { migration0006EventSeriesMonthInterval } from './0006_event_series_month_interval';
+import { migration0007XpLedgerSource } from './0007_xp_ledger_source';
 import type { Migration } from './migration';
 
 /**
@@ -17,6 +18,7 @@ export const MIGRATIONS: readonly Migration[] = [
   migration0004EventSeriesMonthDay,
   migration0005StudySeries,
   migration0006EventSeriesMonthInterval,
+  migration0007XpLedgerSource,
 ];
 
 /** Versão de schema que este build espera. Vai no cabeçalho do backup (Fase 3). */

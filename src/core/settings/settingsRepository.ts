@@ -17,6 +17,8 @@ const VALIDATORS: { readonly [K in AppSettingKey]: (value: unknown) => value is 
   'security.appLock': (value): value is boolean => typeof value === 'boolean',
   'maintenance.lastRun': (value): value is MaintenanceReport | null =>
     value === null || isMaintenanceReport(value),
+  'xp.backfilledAt': (value): value is number | null =>
+    value === null || (Number.isSafeInteger(value) && (value as number) >= 0),
 };
 
 function isMaintenanceReport(value: unknown): value is MaintenanceReport {

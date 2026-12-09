@@ -21,6 +21,11 @@ export interface AppSettings {
    * em 6 h e mostrar no diagnóstico). null = nunca rodou.
    */
   readonly 'maintenance.lastRun': MaintenanceReport | null;
+  /**
+   * Estado interno: quando o XP retroativo dos eventos concluídos antes do Passo 11 foi dado
+   * (uma única vez). null = ainda não.
+   */
+  readonly 'xp.backfilledAt': EpochMs | null;
 }
 
 /** Resultado de uma manutenção silenciosa do banco (core/database/maintenance). */
@@ -44,4 +49,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   'health.proteinGoalG': null,
   'security.appLock': false,
   'maintenance.lastRun': null,
+  'xp.backfilledAt': null,
 };

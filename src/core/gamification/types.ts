@@ -48,11 +48,12 @@ export interface CharacterStats {
 
 export type XpEntryId = Brand<string, 'XpEntryId'>;
 
-/** Origens de XP mapeadas da spec 5.1. Quanto cada origem vale é regra da Fase 2. */
+/** Origens de XP mapeadas da spec 5.1. Quanto cada origem vale: xpRules.ts. */
 export const XP_SOURCE_TYPES = [
   'event_completed', // Disciplina: qualquer evento concluído
   'workout_completed', // Força
   'workout_overload', // Força: recorde de carga/volume (sobrecarga progressiva)
+  'body_check_completed', // Força: medidas corporais registradas
   'sleep_goal', // Força/Vitalidade
   'protein_goal', // Força/Vitalidade
   'study_completed', // Intelecto

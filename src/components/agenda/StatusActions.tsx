@@ -4,7 +4,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { StatusAction } from '@/core/agenda/statusActions';
 import { STATUS_ACTION_TARGET, statusActions } from '@/core/agenda/statusActions';
 import type { AgendaEvent } from '@/core/agenda/types';
-import { useEventRepository } from '@/core/agenda/useEventRepository';
+import { useEventStatusService } from '@/core/agenda/useEventStatusService';
 
 import { colors, radius, spacing } from '../theme';
 
@@ -27,10 +27,11 @@ interface StatusActionsProps {
 
 /**
  * Concluir e Pular enquanto o evento está aberto; Reabrir depois (desfaz). Usado pelos painéis do
- * Modo Foco (Geral, Treino, Medidas). Concluir ainda não dá XP: o personagem é da Fase 2.
+ * Modo Foco (Geral, Treino, Medidas). Concluir dá XP e Reabrir tira o que o evento deu, na mesma
+ * transação da mudança de situação.
  */
 export function StatusActions({ event, onEventChange, onBeforeAction }: StatusActionsProps) {
-  const events = useEventRepository();
+  const statusService = useEventStatusService();
   const [busy, setBusy] = useState(false);
   /** Trava imediata contra toque duplo (o estado só muda no próximo render). */
   const busyRef = useRef(false);
@@ -42,7 +43,8 @@ export function StatusActions({ event, onEventChange, onBeforeAction }: StatusAc
     setBusy(true);
     try {
       if (onBeforeAction !== undefined && !(await onBeforeAction(action))) return;
-      onEventChange(await events.setStatus(event.id, STATUS_ACTION_TARGET[action]));
+      const change = await statusService.setStatus(event.id, STATUS_ACTION_TARGET[action]);
+      onEventChange(change.event);
     } catch {
       Alert.alert('Não foi possível salvar', 'A situação do evento não mudou. Tente novamente.');
     } finally {

@@ -17,6 +17,7 @@ describe('runDiagnostics (no Node, sem SQLCipher)', () => {
       ['Criptografia (SQLCipher)', false], // node:sqlite não tem SQLCipher; no aparelho deve passar
       ['Schema do banco', true],
       ['Auto vacuum', true],
+      ['XP do personagem', true],
       ['Normalização de nomes', true],
       ['Nome duplicado (mensagem do driver)', true],
     ]);

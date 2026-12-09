@@ -3,10 +3,12 @@ import { createEventRepository } from '@/core/agenda/eventRepository';
 import type { SeriesModuleHooks, SeriesScope } from '@/core/agenda/eventSeries';
 import { createEventSeriesService } from '@/core/agenda/eventSeries';
 import type { RecurrenceRule } from '@/core/agenda/recurrence';
-import type { AgendaEvent, EventId } from '@/core/agenda/types';
+import type { AgendaEvent, EventId, EventStatus } from '@/core/agenda/types';
 import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { ValidationError } from '@/core/errors';
+import type { XpChange } from '@/core/gamification/eventXp';
+import { NO_XP_CHANGE, settleEventXp } from '@/core/gamification/eventXp';
 
 import type { StudySessionRepository } from './studySessionRepository';
 import { attachStudySeries } from './studySeries';
@@ -16,6 +18,7 @@ import type { StudyCaptureDraft } from './studyCapture';
 import { captureIssues } from './studyCapture';
 import type { StudySessionContentRepository } from './studySessionContentRepository';
 import { createStudySessionContentRepository } from './studySessionContentRepository';
+import { studyXpRewards } from './studyXp';
 import type { TopicHistory } from './studyTimer';
 import { createStudyTopicRepository } from './topicRepository';
 import type {
@@ -47,6 +50,13 @@ export interface StudyBlockDetails {
 export interface StudyBlockState {
   readonly event: AgendaEvent;
   readonly session: StudySession;
+  /** XP ganho (Concluir) ou removido (Reabrir) nesta ação. */
+  readonly xp: XpChange;
+}
+
+interface StatusResult {
+  readonly event: AgendaEvent | null;
+  readonly xp: XpChange;
 }
 
 export interface StartedStudyBlock extends StudyBlockState {
@@ -153,6 +163,8 @@ export function createStudyBlockService(
       readonly events: EventRepository;
       readonly sessions: StudySessionRepository;
       readonly contents: StudySessionContentRepository;
+      /** Muda a situação e acerta o XP na mesma transação. */
+      readonly setStatus: (status: EventStatus) => Promise<StatusResult>;
     }) => Promise<T>,
   ): Promise<T | null> {
     return db.transaction(async (tx) => {
@@ -163,13 +175,19 @@ export function createStudyBlockService(
       const session = event === null ? null : await sessions.getByEventId(eventId);
       if (event === null || session === null) return null;
       const contents = createStudySessionContentRepository(scoped);
-      return work({ event, session, events, sessions, contents });
+      const setStatus = async (status: EventStatus): Promise<StatusResult> => {
+        const changed = await events.setStatus(eventId, status);
+        if (changed === null) return { event: null, xp: NO_XP_CHANGE };
+        return { event: changed, xp: await settleEventXp(scoped, changed, studyXpRewards) };
+      };
+      return work({ event, session, events, sessions, contents, setStatus });
     });
   }
 
   /** Estado final lido de volta; null se sumiu no meio (não acontece dentro da transação). */
-  function state(event: AgendaEvent | null, session: StudySession | null): StudyBlockState | null {
-    return event === null || session === null ? null : { event, session };
+  function state(changed: StatusResult, session: StudySession | null): StudyBlockState | null {
+    const { event, xp } = changed;
+    return event === null || session === null ? null : { event, session, xp };
   }
 
   return {
@@ -234,37 +252,37 @@ export function createStudyBlockService(
     },
 
     startTimer(eventId) {
-      return withBlock(eventId, async ({ event, session, events, sessions }) => {
+      return withBlock(eventId, async ({ event, session, sessions, setStatus }) => {
         const closed = event.status === 'completed' || event.status === 'skipped';
         if (closed || session.studiedAt !== null) {
           throw new ValidationError([{ field: 'status', rule: 'locked' }]);
         }
         const pausedTitles = await sessions.pauseOtherTimers(eventId);
         const started = await sessions.startTimer(eventId);
-        const result = state(await events.setStatus(eventId, 'in_progress'), started);
+        const result = state(await setStatus('in_progress'), started);
         return result === null ? null : { ...result, pausedTitles };
       });
     },
 
     pauseTimer(eventId) {
       return withBlock(eventId, async ({ event, sessions }) =>
-        state(event, await sessions.pauseTimer(eventId)),
+        state({ event, xp: NO_XP_CHANGE }, await sessions.pauseTimer(eventId)),
       );
     },
 
     skip(eventId) {
-      return withBlock(eventId, async ({ events, sessions }) => {
+      return withBlock(eventId, async ({ sessions, setStatus }) => {
         const paused = await sessions.pauseTimer(eventId);
-        return state(await events.setStatus(eventId, 'skipped'), paused);
+        return state(await setStatus('skipped'), paused);
       });
     },
 
     reopen(eventId) {
-      return withBlock(eventId, async ({ session, events, sessions }) => {
+      return withBlock(eventId, async ({ session, sessions, setStatus }) => {
         const current = session.studiedAt === null ? session : await sessions.unconclude(eventId);
         if (current === null) return null;
         const status = current.durationSec > 0 ? 'in_progress' : 'scheduled';
-        return state(await events.setStatus(eventId, status), current);
+        return state(await setStatus(status), current);
       });
     },
 
@@ -283,7 +301,7 @@ export function createStudyBlockService(
     },
 
     conclude(eventId, draft) {
-      return withBlock(eventId, async ({ event, session, events, sessions, contents }) => {
+      return withBlock(eventId, async ({ event, session, sessions, contents, setStatus }) => {
         const open = event.status === 'scheduled' || event.status === 'in_progress';
         if (!open || session.studiedAt !== null) {
           throw new ValidationError([{ field: 'status', rule: 'locked' }]);
@@ -295,7 +313,7 @@ export function createStudyBlockService(
         await sessions.pauseTimer(eventId);
         const plannedSec = (event.endAt - event.startAt) / 1000;
         const concluded = await sessions.conclude(eventId, plannedSec);
-        return state(await events.setStatus(eventId, 'completed'), concluded);
+        return state(await setStatus('completed'), concluded);
       });
     },
   };
