@@ -103,3 +103,51 @@ export function previousMeasurementText(
     ? base
     : `${base} · ${formatDelta(metric, measurementDelta(current, previous.value))}`;
 }
+
+const DAY_MS = 86_400_000;
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Tempo entre duas medições, pelo calendário: "12 dias", "1 mês", "3 meses", "1 ano e 2 meses".
+ * Mesmo dia: null.
+ */
+export function periodText(from: EpochMs, to: EpochMs): string | null {
+  const a = new Date(from);
+  const b = new Date(to);
+  let months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+  if (b.getDate() < a.getDate()) months -= 1;
+  if (months < 1) {
+    const startOfA = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime();
+    const startOfB = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
+    const days = Math.round((startOfB - startOfA) / DAY_MS);
+    return days < 1 ? null : plural(days, 'dia', 'dias');
+  }
+  if (months < 12) return plural(months, 'mês', 'meses');
+  const years = plural(Math.floor(months / 12), 'ano', 'anos');
+  const rest = months % 12;
+  return rest === 0 ? years : `${years} e ${plural(rest, 'mês', 'meses')}`;
+}
+
+/** Quantas medições a linha de evolução mostra (as mais recentes). */
+export const TREND_POINTS = 5;
+
+/**
+ * Evolução de uma medida, da mais antiga para a mais nova: "Cintura: 84 → 83,5 → 82 cm · −2 cm em
+ * 3 meses". Menos de 2 medições: null.
+ */
+export function trendText(
+  metric: BodyMetric,
+  points: readonly { readonly value: number; readonly at: EpochMs }[],
+): string | null {
+  const first = points[0];
+  const last = points.at(-1);
+  if (first === undefined || last === undefined || points.length < 2) return null;
+  const { label, unit } = BODY_METRIC_INFO[metric];
+  const values = points.map((point) => numberFormat.format(point.value)).join(' → ');
+  const change = formatDelta(metric, measurementDelta(last.value, first.value));
+  const period = periodText(first.at, last.at);
+  return `${label}: ${values} ${unit} · ${change}${period === null ? '' : ` em ${period}`}`;
+}

@@ -125,8 +125,8 @@ it('listForEvent: na ordem do catálogo; medida desconhecida não aparece', asyn
   ]);
 });
 
-describe('previous', () => {
-  it('a última de antes, por medida; ignora o próprio, os depois e os excluídos', async () => {
+describe('history', () => {
+  it('as de antes, por medida, da mais antiga à mais nova; ignora o próprio, os depois e os excluídos', async () => {
     const old = await checkIn(-60);
     const last = await checkIn(-30);
     const deletedEvent = await checkIn(-10);
@@ -142,11 +142,28 @@ describe('previous', () => {
     await measurements.set(current.id, 'waist_cm', 82);
     await measurements.set(later.id, 'weight_kg', 71);
 
-    const previous = await measurements.previous(current);
-    expect(Object.fromEntries(previous)).toEqual({
-      waist_cm: { value: 83, at: last.startAt },
-      weight_kg: { value: 75, at: old.startAt },
+    const history = await measurements.history(current, 4);
+    expect(Object.fromEntries(history)).toEqual({
+      waist_cm: [
+        { value: 85, at: old.startAt },
+        { value: 83, at: last.startAt },
+      ],
+      weight_kg: [{ value: 75, at: old.startAt }],
     });
+  });
+
+  it('só as `limit` mais recentes', async () => {
+    const current = await checkIn(0);
+    for (const [days, value] of [
+      [-120, 86],
+      [-90, 85],
+      [-60, 84],
+      [-30, 83],
+    ] as const) {
+      await measurements.set((await checkIn(days)).id, 'waist_cm', value);
+    }
+    const waist = (await measurements.history(current, 2)).get('waist_cm');
+    expect(waist?.map((point) => point.value)).toEqual([84, 83]);
   });
 
   it('usa o início atual do evento (evento remarcado depois de medir)', async () => {
@@ -157,7 +174,7 @@ describe('previous', () => {
       startAt: (current.startAt + DAY) as EpochMs,
       endAt: (current.startAt + DAY + HOUR) as EpochMs,
     });
-    expect((await measurements.previous(current)).size).toBe(0);
+    expect((await measurements.history(current, 4)).size).toBe(0);
   });
 });
 

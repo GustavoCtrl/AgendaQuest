@@ -5,7 +5,9 @@ import {
   measurementDelta,
   measurementInputText,
   parseMeasurement,
+  periodText,
   previousMeasurementText,
+  trendText,
   validateMeasurement,
 } from '@/modules/health/bodyMetrics';
 import { BODY_METRICS } from '@/modules/health/types';
@@ -90,5 +92,53 @@ describe('previousMeasurementText', () => {
       'Anterior: 83 cm em 8 de nov.',
     );
     expect(previousMeasurementText('waist_cm', undefined, 82, now)).toBeNull();
+  });
+});
+
+describe('periodText', () => {
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 9).getTime();
+
+  it('dias, meses e anos pelo calendário', () => {
+    expect(periodText(at(2026, 12, 8), at(2026, 12, 8))).toBeNull();
+    expect(periodText(at(2026, 12, 8), at(2026, 12, 9))).toBe('1 dia');
+    expect(periodText(at(2026, 12, 8), at(2027, 1, 7))).toBe('30 dias');
+    expect(periodText(at(2026, 12, 8), at(2027, 1, 8))).toBe('1 mês');
+    expect(periodText(at(2026, 9, 8), at(2026, 12, 8))).toBe('3 meses');
+    expect(periodText(at(2026, 1, 31), at(2026, 2, 28))).toBe('28 dias');
+    expect(periodText(at(2025, 12, 8), at(2026, 12, 8))).toBe('1 ano');
+    expect(periodText(at(2024, 10, 8), at(2026, 12, 8))).toBe('2 anos e 2 meses');
+  });
+});
+
+describe('trendText', () => {
+  const at = (m: number) => new Date(2026, m - 1, 8, 9).getTime();
+
+  it('valores da mais antiga à mais nova, mudança total e período', () => {
+    const points = [
+      { value: 84, at: at(9) },
+      { value: 83.5, at: at(10) },
+      { value: 82, at: at(12) },
+    ];
+    expect(trendText('waist_cm', points)).toBe('Cintura: 84 → 83,5 → 82 cm · −2 cm em 3 meses');
+  });
+
+  it('subiu ou ficou igual; mesmo dia sem período', () => {
+    expect(
+      trendText('weight_kg', [
+        { value: 72.5, at: at(11) },
+        { value: 73, at: at(12) },
+      ]),
+    ).toBe('Peso: 72,5 → 73 kg · +0,5 kg em 1 mês');
+    expect(
+      trendText('hip_cm', [
+        { value: 98, at: at(12) },
+        { value: 98, at: at(12) },
+      ]),
+    ).toBe('Quadril: 98 → 98 cm · sem mudança');
+  });
+
+  it('menos de 2 medições: nada', () => {
+    expect(trendText('waist_cm', [{ value: 82, at: at(12) }])).toBeNull();
+    expect(trendText('waist_cm', [])).toBeNull();
   });
 });

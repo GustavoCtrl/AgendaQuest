@@ -17,13 +17,15 @@ import type { StatusAction } from '@/core/agenda/statusActions';
 import { isAppError } from '@/core/errors';
 import type { FocusPanelProps } from '@/core/modules/types';
 
-import type { PreviousMeasurement } from './bodyMeasurementRepository';
+import type { MeasurementPoint } from './bodyMeasurementRepository';
 import {
   BODY_METRIC_INFO,
   measurementInputText,
   measurementRangeHint,
   parseMeasurement,
   previousMeasurementText,
+  TREND_POINTS,
+  trendText,
 } from './bodyMetrics';
 import type { BodyMetric } from './types';
 import { BODY_METRICS } from './types';
@@ -44,7 +46,8 @@ const TYPING_PAUSE_MS = 800;
 
 interface Loaded {
   readonly saved: Values;
-  readonly previous: ReadonlyMap<BodyMetric, PreviousMeasurement>;
+  /** Medições anteriores de cada medida (as mais recentes), da mais antiga para a mais nova. */
+  readonly history: ReadonlyMap<BodyMetric, readonly MeasurementPoint[]>;
 }
 
 type LoadState =
@@ -81,16 +84,17 @@ export function BodyCheckFocusPanel({ event, onEventChange }: FocusPanelProps) {
     let active = true;
     Promise.all([
       repository.listForEvent(event.id),
-      repository.previous({ id: event.id, startAt: event.startAt }),
+      // Uma a menos que a linha de evolução: a última posição é a de hoje.
+      repository.history({ id: event.id, startAt: event.startAt }, TREND_POINTS - 1),
     ]).then(
-      ([measurements, previous]) => {
+      ([measurements, history]) => {
         if (!active) return;
         const saved = new Map(measurements.map((m) => [m.metric, m.value] as const));
         savedRef.current = saved;
         draftsRef.current = {};
         setDrafts({});
         setInvalid(new Set());
-        setLoaded({ key, state: { status: 'ready', data: { saved, previous } } });
+        setLoaded({ key, state: { status: 'ready', data: { saved, history } } });
       },
       () => {
         if (active) setLoaded({ key, state: { status: 'error' } });
@@ -258,7 +262,7 @@ export function BodyCheckFocusPanel({ event, onEventChange }: FocusPanelProps) {
                 invalid={invalid.has(metric)}
                 previousText={previousMeasurementText(
                   metric,
-                  state.data.previous.get(metric),
+                  state.data.history.get(metric)?.at(-1),
                   saved,
                   event.startAt,
                 )}
@@ -271,6 +275,37 @@ export function BodyCheckFocusPanel({ event, onEventChange }: FocusPanelProps) {
       )}
 
       <StatusActions event={event} onEventChange={onEventChange} onBeforeAction={beforeAction} />
+
+      {state.status === 'ready' ? <Evolution data={state.data} at={event.startAt} /> : null}
+    </View>
+  );
+}
+
+/**
+ * Evolução de cada medida até este acompanhamento (o valor de hoje entra assim que é salvo). Só
+ * aparece com alguma medida feita pelo menos duas vezes.
+ */
+function Evolution({ data, at }: { readonly data: Loaded; readonly at: number }) {
+  const lines = BODY_METRICS.flatMap((metric) => {
+    const today = data.saved.get(metric);
+    const points = [
+      ...(data.history.get(metric) ?? []),
+      ...(today === undefined ? [] : [{ value: today, at }]),
+    ];
+    const text = trendText(metric, points);
+    return text === null ? [] : [{ metric, text }];
+  });
+  if (lines.length === 0) return null;
+  return (
+    <View style={styles.evolution}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">
+        Evolução
+      </Text>
+      {lines.map((line) => (
+        <Text key={line.metric} style={styles.trend}>
+          {line.text}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -374,6 +409,18 @@ const styles = StyleSheet.create({
     width: 28,
     fontSize: 16,
     color: colors.textMuted,
+  },
+  evolution: {
+    gap: spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  trend: {
+    fontSize: 14,
+    color: colors.text,
   },
   previous: {
     fontSize: 13,

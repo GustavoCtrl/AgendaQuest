@@ -65,8 +65,8 @@ export const bodyEventsWithData: OccurrenceDataProbe = async (executor, eventIds
   return new Set(rows.map((row) => row.event_id as EventId));
 };
 
-/** Última medida de um tipo antes de um acompanhamento. */
-export interface PreviousMeasurement {
+/** Uma medida do histórico. */
+export interface MeasurementPoint {
   readonly value: number;
   /** Quando foi medida: o início do acompanhamento (ou measured_at, se não tem evento). */
   readonly at: EpochMs;
@@ -84,13 +84,14 @@ export interface BodyMeasurementRepository {
   /** Apaga (exclusão lógica) a medida deste acompanhamento. false = não havia. */
   clear(eventId: EventId, metric: BodyMetric): Promise<boolean>;
   /**
-   * Para cada medida, a última de antes do acompanhamento `before` (pelo início; empate pelo id).
-   * Ignora o próprio acompanhamento, eventos excluídos e medidas excluídas.
+   * Para cada medida, as últimas `limit` de antes do acompanhamento `before` (pelo início; empate
+   * pelo id), da mais antiga para a mais nova. Ignora o próprio acompanhamento, eventos excluídos e
+   * medidas excluídas. Medida sem nenhuma anterior não aparece.
    */
-  previous(before: {
-    readonly id: EventId;
-    readonly startAt: EpochMs;
-  }): Promise<ReadonlyMap<BodyMetric, PreviousMeasurement>>;
+  history(
+    before: { readonly id: EventId; readonly startAt: EpochMs },
+    limit: number,
+  ): Promise<ReadonlyMap<BodyMetric, readonly MeasurementPoint[]>>;
 }
 
 export function createBodyMeasurementRepository({
@@ -149,7 +150,7 @@ export function createBodyMeasurementRepository({
       return result.changes > 0;
     },
 
-    async previous(before) {
+    async history(before, limit) {
       // Data de cada medida = início do evento (acompanha se o evento mudar de dia).
       const rows = await db.getAll<{ metric: string; value: number; at: number }>(
         `SELECT m.metric, m.value, COALESCE(e.start_at, m.measured_at) AS at
@@ -161,12 +162,15 @@ export function createBodyMeasurementRepository({
          ORDER BY at DESC, m.event_id DESC`,
         [before.id, before.startAt, before.startAt, before.id],
       );
-      const found = new Map<BodyMetric, PreviousMeasurement>();
+      // Vem da mais nova para a mais antiga: guarda as `limit` primeiras e depois inverte.
+      const found = new Map<BodyMetric, MeasurementPoint[]>();
       for (const row of rows) {
-        if (isBodyMetric(row.metric) && !found.has(row.metric)) {
-          found.set(row.metric, { value: row.value, at: row.at });
-        }
+        if (!isBodyMetric(row.metric)) continue;
+        const points = found.get(row.metric) ?? [];
+        if (points.length < limit) points.push({ value: row.value, at: row.at });
+        found.set(row.metric, points);
       }
+      for (const points of found.values()) points.reverse();
       return found;
     },
   };
