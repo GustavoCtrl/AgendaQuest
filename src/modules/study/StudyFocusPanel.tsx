@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { XpFeedback } from '@/components/gamification/XpFeedback';
 import { colors, radius, spacing } from '@/components/theme';
 import type { AgendaEvent } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
+import type { XpChange } from '@/core/gamification/eventXp';
 import { moduleDefinition } from '@/core/modules/registry';
 import type { FocusPanelProps } from '@/core/modules/types';
 import type { EpochMs } from '@/core/types/primitives';
@@ -52,6 +54,8 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
     null,
   );
   const [notice, setNotice] = useState<string | null>(null);
+  /** XP da última ação ("+35 XP..." ao concluir); null = nada a mostrar. */
+  const [xp, setXp] = useState<XpChange | null>(null);
   /** Já tentou concluir: mostra os campos obrigatórios vazios. */
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -108,6 +112,7 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
     busyRef.current = true;
     setBusy(true);
     setNotice(null);
+    setXp(null);
     try {
       const result = await action();
       if (result === null) {
@@ -125,6 +130,7 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
             }
           : previous,
       );
+      setXp(result.xp);
       onEventChange(result.event);
       after?.(result);
     } catch (error) {
@@ -224,6 +230,7 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
             autosave={autosave.status}
             disabled={busy}
           />
+          <XpFeedback change={xp} />
           <View style={styles.actions}>
             <ActionButton
               label="Concluir"
@@ -243,6 +250,7 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
       ) : (
         <>
           {concluded ? <StudyCaptureView draft={draft} /> : null}
+          <XpFeedback change={xp} />
           <ActionButton
             label="Reabrir"
             disabled={busy}

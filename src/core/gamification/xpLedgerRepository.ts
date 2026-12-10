@@ -15,6 +15,11 @@ export interface XpGrant extends XpAward {
   readonly earnedAt: EpochMs;
 }
 
+/** Um ganho com o título do evento que o gerou (null se a origem não é um evento). */
+export interface XpGain extends XpLedgerEntry {
+  readonly sourceTitle: string | null;
+}
+
 interface XpLedgerRow {
   readonly id: string;
   readonly attribute: string;
@@ -78,8 +83,8 @@ export interface XpLedgerRepository {
   totals(): Promise<AttributeXp>;
   /** Totais somados direto do livro-razão (a fonte da verdade; para o diagnóstico). */
   ledgerTotals(): Promise<AttributeXp>;
-  /** Últimos ganhos, do mais novo para o mais antigo. */
-  recent(limit: number): Promise<XpLedgerEntry[]>;
+  /** Últimos ganhos, do mais novo para o mais antigo, com o título do evento de origem. */
+  recent(limit: number): Promise<XpGain[]>;
 }
 
 export function createXpLedgerRepository({
@@ -152,11 +157,14 @@ export function createXpLedgerRepository({
     ledgerTotals: () => xpTotalsFromLedger(db),
 
     async recent(limit) {
-      const rows = await db.getAll<XpLedgerRow>(
-        `SELECT ${COLUMNS} FROM ${TABLE} ORDER BY earned_at DESC, id DESC LIMIT ?`,
+      const rows = await db.getAll<XpLedgerRow & { source_title: string | null }>(
+        `SELECT l.id, l.attribute, l.amount, l.source_type, l.source_id, l.is_demo, l.earned_at,
+           e.title AS source_title
+         FROM ${TABLE} l LEFT JOIN events e ON e.id = l.source_id
+         ORDER BY l.earned_at DESC, l.id DESC LIMIT ?`,
         [Math.max(0, Math.floor(limit))],
       );
-      return rows.map(rowToEntry);
+      return rows.map((row) => ({ ...rowToEntry(row), sourceTitle: row.source_title }));
     },
   };
 }

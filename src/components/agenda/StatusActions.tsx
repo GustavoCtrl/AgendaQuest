@@ -5,7 +5,9 @@ import type { StatusAction } from '@/core/agenda/statusActions';
 import { STATUS_ACTION_TARGET, statusActions } from '@/core/agenda/statusActions';
 import type { AgendaEvent } from '@/core/agenda/types';
 import { useEventStatusService } from '@/core/agenda/useEventStatusService';
+import type { XpChange } from '@/core/gamification/eventXp';
 
+import { XpFeedback } from '../gamification/XpFeedback';
 import { colors, radius, spacing } from '../theme';
 
 const ACTION_LABEL: Readonly<Record<StatusAction, string>> = {
@@ -28,11 +30,13 @@ interface StatusActionsProps {
 /**
  * Concluir e Pular enquanto o evento está aberto; Reabrir depois (desfaz). Usado pelos painéis do
  * Modo Foco (Geral, Treino, Medidas). Concluir dá XP e Reabrir tira o que o evento deu, na mesma
- * transação da mudança de situação.
+ * transação da mudança de situação; o aviso "+N XP" aparece logo abaixo.
  */
 export function StatusActions({ event, onEventChange, onBeforeAction }: StatusActionsProps) {
   const statusService = useEventStatusService();
   const [busy, setBusy] = useState(false);
+  /** XP da última ação nesta tela ("+25 XP..."); null = nada a mostrar. */
+  const [xp, setXp] = useState<XpChange | null>(null);
   /** Trava imediata contra toque duplo (o estado só muda no próximo render). */
   const busyRef = useRef(false);
   const actions = statusActions(event.status);
@@ -44,6 +48,7 @@ export function StatusActions({ event, onEventChange, onBeforeAction }: StatusAc
     try {
       if (onBeforeAction !== undefined && !(await onBeforeAction(action))) return;
       const change = await statusService.setStatus(event.id, STATUS_ACTION_TARGET[action]);
+      setXp(change.xp);
       onEventChange(change.event);
     } catch {
       Alert.alert('Não foi possível salvar', 'A situação do evento não mudou. Tente novamente.');
@@ -54,16 +59,19 @@ export function StatusActions({ event, onEventChange, onBeforeAction }: StatusAc
   }
 
   return (
-    <View style={styles.row}>
-      {actions.map((action, index) => (
-        <ActionButton
-          key={action}
-          label={ACTION_LABEL[action]}
-          primary={index === 0 && action !== 'reopen'}
-          disabled={busy}
-          onPress={() => void run(action)}
-        />
-      ))}
+    <View style={styles.container}>
+      <View style={styles.row}>
+        {actions.map((action, index) => (
+          <ActionButton
+            key={action}
+            label={ACTION_LABEL[action]}
+            primary={index === 0 && action !== 'reopen'}
+            disabled={busy}
+            onPress={() => void run(action)}
+          />
+        ))}
+      </View>
+      <XpFeedback change={xp} />
     </View>
   );
 }
@@ -99,6 +107,9 @@ function ActionButton({
 }
 
 const styles = StyleSheet.create({
+  container: {
+    gap: spacing.md,
+  },
   row: {
     flexDirection: 'row',
     gap: spacing.md,

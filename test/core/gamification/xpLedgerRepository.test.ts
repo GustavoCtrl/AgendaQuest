@@ -63,6 +63,26 @@ it('revokeSource usa o índice de origem (v7)', async () => {
   ]);
 });
 
+it('recent: com o título do evento de origem (null se não for um evento)', async () => {
+  await harness.handle.db.run(
+    `INSERT INTO events (id, module_type, kind, title, start_at, end_at, created_at, updated_at)
+     VALUES ('event-1', 'general', 'generic', 'Mercado', 0, 1000, 0, 0)`,
+  );
+  await ledger.grant([grant(), grant({ sourceId: 'not-an-event', earnedAt: 500 })]);
+  expect((await ledger.recent(5)).map((gain) => [gain.sourceId, gain.sourceTitle])).toEqual([
+    ['event-1', 'Mercado'],
+    ['not-an-event', null],
+  ]);
+});
+
+it('recent lê os mais novos pelo índice de data (v8), sem ordenar o livro-razão inteiro', async () => {
+  const plan = await harness.handle.db.getAll<{ detail: string }>(
+    `EXPLAIN QUERY PLAN SELECT * FROM xp_ledger l LEFT JOIN events e ON e.id = l.source_id
+     ORDER BY l.earned_at DESC, l.id DESC LIMIT 40`,
+  );
+  expect(plan[0]?.detail).toBe('SCAN l USING INDEX idx_xp_ledger_earned');
+});
+
 it('recent: do mais novo para o mais antigo', async () => {
   await ledger.grant([
     grant({ sourceId: 'a', earnedAt: 1000 }),

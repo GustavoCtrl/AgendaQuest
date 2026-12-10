@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EventCard } from '@/components/agenda/EventCard';
+import { LevelBadge } from '@/components/gamification/LevelBadge';
 import type { SegmentedOption } from '@/components/SegmentedControl';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { colors, radius, spacing } from '@/components/theme';
@@ -28,6 +29,7 @@ import {
 } from '@/core/agenda/calendar';
 import { formatDayLong, formatDayTitle, formatWeekRange } from '@/core/agenda/format';
 import { useAgendaEvents } from '@/core/agenda/useAgendaEvents';
+import { useCharacter } from '@/core/gamification/useCharacter';
 import { useAppSetting } from '@/core/settings/useAppSetting';
 import type { EventId } from '@/core/agenda/types';
 import type { EpochMs } from '@/core/types/primitives';
@@ -62,13 +64,17 @@ export default function AgendaScreen() {
   const agenda = useAgendaEvents(window.start, window.end);
   const { reload: reloadEvents } = agenda;
   const { reload: reloadSetting } = weekStartSetting;
+  // Nível no topo (spec 2, Tela 1). Muda no Modo Foco: relê ao voltar.
+  const character = useCharacter();
+  const { reload: reloadCharacter } = character;
 
   useFocusEffect(
     useCallback(() => {
       reloadSetting();
       reloadEvents();
+      reloadCharacter();
       setToday(startOfDay(Date.now())); // virada da meia-noite com o app aberto
-    }, [reloadSetting, reloadEvents]),
+    }, [reloadSetting, reloadEvents, reloadCharacter]),
   );
 
   const step = mode === 'day' ? 1 : DAYS_PER_WEEK;
@@ -97,15 +103,23 @@ export default function AgendaScreen() {
           >
             {title}
           </Text>
-          {!showsToday ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setAnchor(today)}
-              style={({ pressed }) => [styles.todayButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.todayText}>Hoje</Text>
-            </Pressable>
-          ) : null}
+          <View style={styles.titleActions}>
+            {!showsToday ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setAnchor(today)}
+                style={({ pressed }) => [styles.todayButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.todayText}>Hoje</Text>
+              </Pressable>
+            ) : null}
+            {character.state.status === 'ready' ? (
+              <LevelBadge
+                progress={character.state.character.progress}
+                onPress={() => router.navigate('/evolution')}
+              />
+            ) : null}
+          </View>
         </View>
         <View style={styles.controls}>
           <SegmentedControl options={MODES} value={mode} onChange={setMode} />
@@ -268,6 +282,11 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '600',
     color: colors.text,
+  },
+  titleActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   todayButton: {
     paddingHorizontal: spacing.md,
