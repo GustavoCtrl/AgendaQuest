@@ -5,7 +5,9 @@ import type { EventId } from '@/core/agenda/types';
 import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { createBodyMeasurementRepository } from '@/modules/health/bodyMeasurementRepository';
+import { createExerciseHistoryRepository } from '@/modules/health/exerciseHistoryRepository';
 import { createWorkoutExerciseRepository } from '@/modules/health/exerciseRepository';
+import { periodWindow } from '@/modules/health/overload';
 import type { WorkoutExerciseId } from '@/modules/health/types';
 import { createWorkoutSetRepository } from '@/modules/health/workoutSetRepository';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
@@ -62,6 +64,7 @@ export async function prepareHotQueries(
   const sessions = createStudySessionRepository(deps);
   const exercises = createWorkoutExerciseRepository(deps);
   const subjects = createStudySubjectRepository(deps);
+  const history = createExerciseHistoryRepository(deps);
 
   const workoutRow = await latestPast(deps, 'workout');
   const bodyRow = await latestPast(deps, 'body_check');
@@ -86,6 +89,18 @@ export async function prepareHotQueries(
   const topicId = topicRow.topic_id as StudyTopicId;
   const thisWeek = weekWindow(now, 0);
   const weekIds = (await events.listInWindow(thisWeek)).map((event) => event.id);
+  // Página do histórico de 1 ano atrás: o cursor é o treino mais recente daquela época.
+  const yearAgo = await deps.db.getFirst<{ id: string; start_at: number }>(
+    `SELECT e.id, e.start_at FROM events e
+     WHERE e.deleted_at IS NULL AND e.module_type = 'health' AND e.kind = 'workout'
+       AND e.start_at <= ?
+       AND EXISTS (SELECT 1 FROM workout_sets s
+                   WHERE s.event_id = e.id AND s.exercise_id = ? AND s.deleted_at IS NULL)
+     ORDER BY e.start_at DESC LIMIT 1`,
+    [addDays(now, -365), exerciseId],
+  );
+  if (yearAgo === null) throw new Error('the sample exercise has no history from a year ago');
+  const yearAgoCursor = { startAt: yearAgo.start_at, eventId: yearAgo.id as EventId };
 
   return [
     // Piso: o custo fixo de uma ida e volta ao banco, sem trabalho de SQL. As outras somam a isso
@@ -112,6 +127,20 @@ export async function prepareHotQueries(
     },
     { name: 'Treino: séries do treino', run: () => sets.listForEvent(workout.id) },
     { name: 'Treino: lista de exercícios', run: () => exercises.list() },
+    {
+      name: 'Cargas: exercícios com variação (3 meses)',
+      run: () => history.overview(periodWindow(now, '3m', 0)),
+    },
+    { name: 'Cargas: sessões do exercício (página)', run: () => history.sessionsPage(exerciseId) },
+    {
+      name: 'Cargas: sessões de 1 ano atrás (página)',
+      run: () => history.sessionsPage(exerciseId, { after: yearAgoCursor }),
+    },
+    {
+      name: 'Cargas: gráfico de 1 ano',
+      run: () => history.sessionsInWindow(exerciseId, periodWindow(now, '1y', 0)),
+    },
+    { name: 'Cargas: recorde do exercício', run: () => history.personalRecord(exerciseId) },
     { name: 'Medidas: histórico (5 por medida)', run: () => body.history(bodyCheck, 5) },
     {
       name: 'Estudo: histórico do tópico',

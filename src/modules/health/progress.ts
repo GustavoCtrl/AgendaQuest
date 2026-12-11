@@ -8,19 +8,35 @@ export type ProgressBadge = 'load' | 'volume';
 
 type Measured = Pick<SetValues, 'weightKg' | 'reps'>;
 
-function maxWeight(sets: readonly Measured[]): number {
-  return Math.max(...sets.map((set) => set.weightKg));
+/** O que o selo compara de uma sessão (o banco também sabe calcular, para o histórico). */
+export interface SessionTotals {
+  readonly maxWeightKg: number;
+  /** Σ carga × repetições. */
+  readonly volumeKg: number;
+  readonly totalReps: number;
+}
+
+export function sessionTotals(sets: readonly Measured[]): SessionTotals {
+  return {
+    maxWeightKg: Math.max(...sets.map((set) => set.weightKg)),
+    volumeKg: sets.reduce((sum, set) => sum + set.weightKg * set.reps, 0),
+    totalReps: sets.reduce((sum, set) => sum + set.reps, 0),
+  };
 }
 
 /**
- * Volume total = Σ carga × repetições. Se os dois treinos forem só de peso corporal (carga 0),
- * o volume vira o total de repetições, para flexões e barras também mostrarem progresso.
+ * Carga máxima maior → 'load'; senão volume total maior → 'volume'. Se os dois treinos forem só
+ * de peso corporal (carga 0), o volume vira o total de repetições, para flexões e barras também
+ * mostrarem progresso.
  */
-function volumes(today: readonly Measured[], previous: readonly Measured[]): [number, number] {
-  const bodyweightOnly = maxWeight(today) === 0 && maxWeight(previous) === 0;
-  const total = (sets: readonly Measured[]) =>
-    sets.reduce((sum, set) => sum + (bodyweightOnly ? set.reps : set.weightKg * set.reps), 0);
-  return [total(today), total(previous)];
+export function totalsProgress(
+  today: SessionTotals,
+  previous: SessionTotals,
+): ProgressBadge | null {
+  if (today.maxWeightKg > previous.maxWeightKg) return 'load';
+  const bodyweightOnly = today.maxWeightKg === 0 && previous.maxWeightKg === 0;
+  const volume = (totals: SessionTotals) => (bodyweightOnly ? totals.totalReps : totals.volumeKg);
+  return volume(today) > volume(previous) ? 'volume' : null;
 }
 
 /** null = sem selo (sem séries hoje, primeira vez, ou não superou o anterior). */
@@ -29,9 +45,7 @@ export function sessionProgress(
   previous: readonly Measured[],
 ): ProgressBadge | null {
   if (today.length === 0 || previous.length === 0) return null;
-  if (maxWeight(today) > maxWeight(previous)) return 'load';
-  const [todayVolume, previousVolume] = volumes(today, previous);
-  return todayVolume > previousVolume ? 'volume' : null;
+  return totalsProgress(sessionTotals(today), sessionTotals(previous));
 }
 
 /**

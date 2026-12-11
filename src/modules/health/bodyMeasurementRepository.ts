@@ -1,4 +1,5 @@
 import type { OccurrenceDataProbe } from '@/core/agenda/eventSeries';
+import { runDataProbe } from '@/core/agenda/eventSeries';
 import type { EventId } from '@/core/agenda/types';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { ValidationError } from '@/core/errors';
@@ -55,15 +56,13 @@ function knownMeasurements(rows: readonly BodyMeasurementRow[]): BodyMeasurement
 }
 
 /** Acompanhamentos com medidas (não excluídas): ficam intactos quando a série de eventos muda. */
-export const bodyEventsWithData: OccurrenceDataProbe = async (executor, eventIds) => {
-  if (eventIds.length === 0) return new Set();
-  const rows = await executor.getAll<{ readonly event_id: string }>(
-    `SELECT DISTINCT event_id FROM ${TABLE}
-     WHERE deleted_at IS NULL AND event_id IN (${eventIds.map(() => '?').join(', ')})`,
-    [...eventIds],
-  );
-  return new Set(rows.map((row) => row.event_id as EventId));
-};
+export function bodyEventsWithDataSql(eventIdList: string): string {
+  return `SELECT event_id FROM ${TABLE}
+    WHERE deleted_at IS NULL AND event_id IN (${eventIdList})`;
+}
+
+export const bodyEventsWithData: OccurrenceDataProbe = (executor, eventIds) =>
+  runDataProbe(executor, eventIds, bodyEventsWithDataSql);
 
 /** Uma medida do histórico. */
 export interface MeasurementPoint {

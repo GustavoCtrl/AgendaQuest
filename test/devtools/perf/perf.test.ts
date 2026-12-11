@@ -5,6 +5,7 @@ import { measureHotQueries, prepareHotQueries, QUERY_TARGET_MS } from '@/devtool
 import { perfSummaryText, runPerfTest, timingText } from '@/devtools/perf/perfTest';
 import type { SyntheticDataSummary } from '@/devtools/perf/syntheticData';
 import { generateSyntheticData, syntheticDeps } from '@/devtools/perf/syntheticData';
+import { SESSION_PAGE_SIZE } from '@/modules/health/exerciseHistoryRepository';
 
 import type { TestDatabase } from '../../support/nodeSqlite';
 import { openMigratedTestDatabase } from '../../support/nodeSqlite';
@@ -20,6 +21,7 @@ const DAYS = 730 + 8 * 7;
 /** Leem a tabela inteira de propósito: tabelas pequenas por natureza (catálogos, medidas mensais). */
 const FULL_READ_BY_DESIGN = new Set([
   'Treino: lista de exercícios',
+  'Cargas: exercícios com variação (3 meses)',
   'Estudo: lista de disciplinas',
   'Medidas: histórico (5 por medida)',
 ]);
@@ -133,9 +135,14 @@ describe('consultas das telas sobre 2 anos de dados', () => {
         `EXPLAIN QUERY PLAN ${entry.sql}`,
         entry.params,
       );
+      // "SCAN (subquery-1)", ou "SCAN p" de uma CO-ROUTINE/MATERIALIZE p, leem o resultado
+      // intermediário de uma subconsulta (já limitado por ela), não uma tabela.
+      const coroutines = new Set(
+        plan.map(({ detail }) => /^(?:CO-ROUTINE|MATERIALIZE) (\S+)$/.exec(detail)?.[1]),
+      );
       for (const { detail } of plan) {
-        // "SCAN (subquery-1)" lê o resultado intermediário de uma subconsulta, não uma tabela.
-        const fullTableScan = /^SCAN [^(\s]\S*$/.test(detail);
+        const scanned = /^SCAN ([^(\s]\S*)$/.exec(detail)?.[1];
+        const fullTableScan = scanned !== undefined && !coroutines.has(scanned);
         const fullIndexScan = /^SCAN \S+ USING (COVERING )?INDEX/.test(detail);
         if (
           fullTableScan ||
@@ -149,9 +156,9 @@ describe('consultas das telas sobre 2 anos de dados', () => {
     expect(problems).toEqual([]);
   });
 
-  it('última sessão e histórico de medidas não crescem com o histórico', async () => {
-    const reads = (query: string) => recorded.filter((entry) => entry.query === query);
+  const reads = (query: string) => recorded.filter((entry) => entry.query === query);
 
+  it('última sessão e histórico de medidas não crescem com o histórico', async () => {
     // Última sessão: desce pelo índice de eventos e para no primeiro treino com o exercício.
     const [previous] = reads('Treino: última sessão do exercício');
     if (previous === undefined) throw new Error('última sessão não foi exercitada');
@@ -167,6 +174,70 @@ describe('consultas das telas sobre 2 anos de dados', () => {
     const rows = await handle.db.getAll(history.sql, history.params);
     expect(rows.length).toBeLessThanOrEqual(5 * 7);
     expect(summary.measurements).toBeGreaterThan(5 * 7);
+  });
+
+  it('histórico de cargas: guiado pelos treinos, uma página por vez', async () => {
+    const plansOf = (query: string) =>
+      Promise.all(
+        reads(query).map(async (entry) =>
+          (
+            await handle.db.getAll<{ detail: string }>(
+              `EXPLAIN QUERY PLAN ${entry.sql}`,
+              entry.params,
+            )
+          ).map((row) => row.detail),
+        ),
+      );
+    const SETS_BY_EVENT =
+      /^SEARCH \S+ USING INDEX ux_workout_sets_event_order \(event_id=\? AND exercise_id=\?\)/;
+
+    // Páginas: um comando só; descem pelos treinos a partir do cursor e param na 21ª sessão com o
+    // exercício; o banco devolve uma linha por sessão, já resumida.
+    for (const query of [
+      'Cargas: sessões do exercício (página)',
+      'Cargas: sessões de 1 ano atrás (página)',
+    ]) {
+      const plans = await plansOf(query);
+      expect(plans).toHaveLength(1);
+      const [plan] = plans;
+      expect(plan?.[1]).toMatch(/^SEARCH e USING INDEX idx_events_module_start/);
+      expect(plan?.filter((detail) => SETS_BY_EVENT.test(detail)).length).toBeGreaterThan(0);
+      const [page] = reads(query);
+      if (page === undefined) throw new Error(`${query} não foi exercitada`);
+      const rows = await handle.db.getAll(page.sql, page.params);
+      expect(rows).toHaveLength(SESSION_PAGE_SIZE + 1);
+    }
+
+    // Gráfico: só os treinos da janela de 1 ano, não os 2 anos.
+    const [chart] = await plansOf('Cargas: gráfico de 1 ano');
+    expect(chart?.[0]).toMatch(
+      /^SEARCH p USING INDEX idx_events_module_start \(module_type=\? AND start_at>\? AND start_at<\?\)/,
+    );
+    expect(chart?.[1]).toMatch(SETS_BY_EVENT);
+
+    // Lista: um comando; por exercício, desce pelos treinos da janela até achar a última e a
+    // primeira sessão, e lê só as séries delas (nunca todas as séries do período).
+    const overviewPlans = await plansOf('Cargas: exercícios com variação (3 meses)');
+    expect(overviewPlans).toHaveLength(1);
+    const [overview = []] = overviewPlans;
+    expect(overview).toContain(
+      'SEARCH e USING INDEX idx_events_module_start (module_type=? AND start_at>? AND start_at<?)',
+    );
+    expect(overview).toContain(
+      'SEARCH s USING INDEX idx_workout_sets_exercise_time (exercise_id=?)',
+    );
+    const setReads = overview.filter((detail) =>
+      /^SEARCH [a-z] USING INDEX ux_workout_sets/.test(detail),
+    );
+    expect(setReads.length).toBeGreaterThan(0);
+    for (const detail of setReads) expect(detail).toMatch(SETS_BY_EVENT);
+
+    // Séries: os três módulos (treino, medidas, estudo) num comando só.
+    expect(reads('Séries: repetições com registros (semana)')).toHaveLength(1);
+
+    // Recorde: lê as séries só deste exercício (sem índice por carga, de propósito: ~530 em 2 anos).
+    const [record] = await plansOf('Cargas: recorde do exercício');
+    expect(record?.[0]).toBe('SEARCH s USING INDEX idx_workout_sets_exercise_time (exercise_id=?)');
   });
 
   it(`cada uma fica bem abaixo de ${QUERY_TARGET_MS} ms`, async () => {

@@ -1,9 +1,9 @@
 import type { SeriesModuleHooks } from '@/core/agenda/eventSeries';
-import type { EventId } from '@/core/agenda/types';
+import { runDataProbe } from '@/core/agenda/eventSeries';
 
-import { bodyEventsWithData } from './health/bodyMeasurementRepository';
-import { workoutEventsWithData } from './health/workoutSetRepository';
-import { createStudyOccurrenceSessions, studyEventsWithData } from './study/studySeries';
+import { bodyEventsWithDataSql } from './health/bodyMeasurementRepository';
+import { workoutEventsWithDataSql } from './health/workoutSetRepository';
+import { createStudyOccurrenceSessions, studyEventsWithDataSql } from './study/studySeries';
 
 /**
  * O que cada módulo acrescenta às séries de eventos, entregue ao núcleo pela raiz do app
@@ -14,10 +14,13 @@ import { createStudyOccurrenceSessions, studyEventsWithData } from './study/stud
  */
 export const seriesModuleHooks: SeriesModuleHooks = {
   occurrencesCreated: createStudyOccurrenceSessions,
-  async hasData(executor, eventIds) {
-    const found = new Set<EventId>(await workoutEventsWithData(executor, eventIds));
-    for (const id of await bodyEventsWithData(executor, eventIds)) found.add(id);
-    for (const id of await studyEventsWithData(executor, eventIds)) found.add(id);
-    return found;
-  },
+  // Os três módulos num só comando (UNION).
+  hasData: (executor, eventIds) =>
+    runDataProbe(
+      executor,
+      eventIds,
+      workoutEventsWithDataSql,
+      bodyEventsWithDataSql,
+      studyEventsWithDataSql,
+    ),
 };

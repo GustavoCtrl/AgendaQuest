@@ -4,6 +4,8 @@ import { useDeviceDependencies } from '@/core/database/useDeviceDependencies';
 
 import type { BodyMeasurementRepository } from './bodyMeasurementRepository';
 import { createBodyMeasurementRepository } from './bodyMeasurementRepository';
+import type { ExerciseHistoryRepository } from './exerciseHistoryRepository';
+import { createExerciseHistoryRepository } from './exerciseHistoryRepository';
 import type { WorkoutExerciseRepository } from './exerciseRepository';
 import { createWorkoutExerciseRepository } from './exerciseRepository';
 import type { WorkoutSetRepository } from './workoutSetRepository';
@@ -25,4 +27,10 @@ export function useBodyMeasurementRepository(): BodyMeasurementRepository {
 export function useWorkoutSetRepository(): WorkoutSetRepository {
   const deps = useDeviceDependencies();
   return useMemo(() => createWorkoutSetRepository(deps), [deps]);
+}
+
+/** Histórico de cargas por exercício ligado ao banco do aparelho. */
+export function useExerciseHistoryRepository(): ExerciseHistoryRepository {
+  const deps = useDeviceDependencies();
+  return useMemo(() => createExerciseHistoryRepository(deps), [deps]);
 }

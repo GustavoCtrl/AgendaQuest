@@ -6,6 +6,7 @@ import type { RecurrenceRule } from '@/core/agenda/recurrence';
 import type { AgendaEvent } from '@/core/agenda/types';
 import { isAppError } from '@/core/errors';
 import type { EpochMs } from '@/core/types/primitives';
+import { createBodyMeasurementRepository } from '@/modules/health/bodyMeasurementRepository';
 import { createWorkoutExerciseRepository } from '@/modules/health/exerciseRepository';
 import { createWorkoutSetRepository } from '@/modules/health/workoutSetRepository';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
@@ -260,5 +261,43 @@ describe('registros que seguram a repetição', () => {
       empty.id,
     ]);
     expect([...found]).toEqual([logged.id]);
+  });
+
+  it('os três módulos juntos: um comando só, ids sem repetir', async () => {
+    await blocks.createSeries(fields(), SIX_MON_WED, limits.id);
+    const [timed, untouched] = await occurrences();
+    await blocks.startTimer(timed!.id);
+    const event = (kind: 'workout' | 'body_check', title: string) =>
+      events.create({
+        moduleType: 'health',
+        kind,
+        title,
+        startAt: local(2026, 12, 7, 7),
+        endAt: local(2026, 12, 7, 8),
+      });
+    const workout = await event('workout', 'Treino');
+    const bodyCheck = await event('body_check', 'Medidas');
+    const squat = await createWorkoutExerciseRepository(harness.deps).create({
+      name: 'Agachamento',
+    });
+    await createWorkoutSetRepository(harness.deps).add({
+      eventId: workout.id,
+      exerciseId: squat.id,
+      weightKg: 60,
+      reps: 10,
+      rir: null,
+    });
+    await createBodyMeasurementRepository(harness.deps).set(bodyCheck.id, 'waist_cm', 82);
+
+    const before = harness.recorder.queries.length;
+    const ids = [timed!.id, untouched!.id, workout.id, bodyCheck.id];
+    const found = await seriesModuleHooks.hasData(harness.recorder, ids);
+    expect([...found].sort()).toEqual([timed!.id, workout.id, bodyCheck.id].sort());
+    const queries = harness.recorder.queries.slice(before);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.params).toEqual(ids);
+
+    expect(await seriesModuleHooks.hasData(harness.recorder, [])).toEqual(new Set());
+    expect(harness.recorder.queries).toHaveLength(before + 1);
   });
 });

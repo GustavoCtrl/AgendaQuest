@@ -126,6 +126,27 @@ export type OccurrenceDataProbe = (
   eventIds: readonly EventId[],
 ) => Promise<ReadonlySet<EventId>>;
 
+/** SELECT event_id de um módulo, com `eventIdList` (ex.: "?1, ?2") dentro de um IN. */
+export type OccurrenceDataSql = (eventIdList: string) => string;
+
+/**
+ * Roda os SELECTs dos módulos num só comando (UNION), com os ids uma vez só (?1..?n, reusados por
+ * todos): no aparelho, cada ida ao banco tem um custo fixo maior que o do SQL.
+ */
+export async function runDataProbe(
+  executor: SqlExecutor,
+  eventIds: readonly EventId[],
+  ...queries: readonly OccurrenceDataSql[]
+): Promise<ReadonlySet<EventId>> {
+  if (eventIds.length === 0 || queries.length === 0) return new Set();
+  const eventIdList = eventIds.map((_, index) => `?${index + 1}`).join(', ');
+  const rows = await executor.getAll<{ readonly event_id: string }>(
+    queries.map((query) => query(eventIdList)).join(' UNION '),
+    [...eventIds],
+  );
+  return new Set(rows.map((row) => row.event_id as EventId));
+}
+
 /**
  * O que os módulos acrescentam às séries (src/modules/seriesHooks). O núcleo não conhece as
  * tabelas dos módulos: chama estes ganchos dentro das suas transações.

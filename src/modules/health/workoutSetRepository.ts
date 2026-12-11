@@ -1,4 +1,5 @@
 import type { OccurrenceDataProbe } from '@/core/agenda/eventSeries';
+import { runDataProbe } from '@/core/agenda/eventSeries';
 import type { EventId } from '@/core/agenda/types';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { ValidationError } from '@/core/errors';
@@ -40,16 +41,17 @@ export const WORKOUT_SET_COLUMN_NAMES = [
 ] as const;
 const COLUMNS = WORKOUT_SET_COLUMN_NAMES.join(', ');
 
-/** Treinos com séries registradas (não excluídas): ficam intactos quando a série de eventos muda. */
-export const workoutEventsWithData: OccurrenceDataProbe = async (executor, eventIds) => {
-  if (eventIds.length === 0) return new Set();
-  const rows = await executor.getAll<{ readonly event_id: string }>(
-    `SELECT DISTINCT event_id FROM ${TABLE}
-     WHERE deleted_at IS NULL AND event_id IN (${eventIds.map(() => '?').join(', ')})`,
-    [...eventIds],
-  );
-  return new Set(rows.map((row) => row.event_id as EventId));
-};
+/**
+ * Treinos com séries registradas (não excluídas): ficam intactos quando a série de eventos muda.
+ * `eventIdList` = a lista de parâmetros do IN (ex.: "?1, ?2"), para juntar com outros módulos.
+ */
+export function workoutEventsWithDataSql(eventIdList: string): string {
+  return `SELECT event_id FROM ${TABLE}
+    WHERE deleted_at IS NULL AND event_id IN (${eventIdList})`;
+}
+
+export const workoutEventsWithData: OccurrenceDataProbe = (executor, eventIds) =>
+  runDataProbe(executor, eventIds, workoutEventsWithDataSql);
 
 export function rowToWorkoutSet(row: WorkoutSetRow): WorkoutSet {
   return {
