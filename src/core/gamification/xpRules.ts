@@ -25,6 +25,10 @@ export const XP_AMOUNTS = {
   blankSummary: 10,
   /** Intelecto: explicação Feynman escrita. */
   feynmanExplanation: 10,
+  /** Intelecto: revisão de flashcards concluída no dia marcado, com pelo menos 1 card respondido. */
+  reviewOnTime: 10,
+  /** Intelecto: a mesma revisão concluída depois desse dia. */
+  reviewLate: 5,
 } as const;
 
 /** Uma parte do XP de um evento concluído. Pular nunca dá nem tira XP. */

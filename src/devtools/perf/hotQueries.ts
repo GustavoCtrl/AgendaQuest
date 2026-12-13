@@ -1,4 +1,4 @@
-import { addDays, dayWindow, weekWindow } from '@/core/agenda/calendar';
+import { addDays, dayWindow, startOfDay, weekWindow } from '@/core/agenda/calendar';
 import { createEventRepository } from '@/core/agenda/eventRepository';
 import { createEventSeriesService } from '@/core/agenda/eventSeries';
 import type { EventId } from '@/core/agenda/types';
@@ -11,6 +11,8 @@ import { periodWindow } from '@/modules/health/overload';
 import type { WorkoutExerciseId } from '@/modules/health/types';
 import { createWorkoutSetRepository } from '@/modules/health/workoutSetRepository';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
+import { createFlashcardRepository } from '@/modules/study/flashcardRepository';
+import { createReviewLogRepository } from '@/modules/study/reviewLogRepository';
 import { createStudySessionRepository } from '@/modules/study/studySessionRepository';
 import { createStudySubjectRepository } from '@/modules/study/subjectRepository';
 import type { StudyTopicId } from '@/modules/study/types';
@@ -65,6 +67,8 @@ export async function prepareHotQueries(
   const exercises = createWorkoutExerciseRepository(deps);
   const subjects = createStudySubjectRepository(deps);
   const history = createExerciseHistoryRepository(deps);
+  const flashcards = createFlashcardRepository(deps);
+  const reviewLogs = createReviewLogRepository(deps);
 
   const workoutRow = await latestPast(deps, 'workout');
   const bodyRow = await latestPast(deps, 'body_check');
@@ -101,6 +105,17 @@ export async function prepareHotQueries(
   );
   if (yearAgo === null) throw new Error('the sample exercise has no history from a year ago');
   const yearAgoCursor = { startAt: yearAgo.start_at, eventId: yearAgo.id as EventId };
+  // A revisão pendente do tópico e a última concluída (com respostas).
+  const pending = await sessions.pendingReview(topicId);
+  const pendingEvent = pending === null ? null : await events.getById(pending.eventId);
+  const pendingSession = pending === null ? null : await sessions.getByEventId(pending.eventId);
+  const lastReview = await latestPast(deps, 'review');
+  const lastReviewSession =
+    lastReview === null ? null : await sessions.getByEventId(lastReview.id as EventId);
+  if (pendingEvent === null || pendingSession === null || lastReviewSession === null) {
+    throw new Error('the sample topic has no pending or completed review');
+  }
+  const reviewDayEnd = addDays(startOfDay(pendingEvent.startAt), 1);
 
   return [
     // Piso: o custo fixo de uma ida e volta ao banco, sem trabalho de SQL. As outras somam a isso
@@ -147,6 +162,17 @@ export async function prepareHotQueries(
       run: () => sessions.topicHistory(topicId, studyRow.id as EventId),
     },
     { name: 'Estudo: lista de disciplinas', run: () => subjects.list() },
+    {
+      name: 'Revisões: cards da revisão',
+      run: () => flashcards.dueForReview(topicId, reviewDayEnd, pendingSession.id),
+    },
+    {
+      name: 'Revisões: acertos da revisão',
+      run: () => reviewLogs.tally(lastReviewSession.id),
+    },
+    { name: 'Revisões: próxima data do tópico', run: () => flashcards.earliestDue(topicId) },
+    { name: 'Revisões: revisão pendente do tópico', run: () => sessions.pendingReview(topicId) },
+    { name: 'Revisões: cards do tópico (página)', run: () => flashcards.topicPage(topicId) },
   ];
 }
 

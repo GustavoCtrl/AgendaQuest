@@ -60,7 +60,7 @@ export const PERF_STAGE_TEXT: Record<PerfStage, string> = {
   measuring: 'Medindo consultas…',
 };
 
-/** "4.848 eventos · 6.390 séries de treino · … · gerado em 3,2 s · banco com 2,1 MB". */
+/** "4.848 eventos · 6.390 séries de treino · … · 724 flashcards · … · banco com 2,1 MB". */
 export function perfSummaryText(report: PerfReport): string {
   const { data } = report;
   return [
@@ -68,6 +68,8 @@ export function perfSummaryText(report: PerfReport): string {
     `${integer.format(data.workoutSets)} séries de treino`,
     `${integer.format(data.studySessions)} sessões de estudo`,
     `${integer.format(data.measurements)} medidas`,
+    `${integer.format(data.flashcards)} flashcards`,
+    `${integer.format(data.reviewLogs)} respostas`,
     `gerado em ${oneDecimal.format(data.durationMs / 1000)} s`,
     `banco com ${oneDecimal.format(report.sizeBytes / (1024 * 1024))} MB`,
   ].join(' · ');

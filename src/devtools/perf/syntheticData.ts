@@ -13,17 +13,28 @@ import { createBodyMeasurementRepository } from '@/modules/health/bodyMeasuremen
 import { createWorkoutExerciseRepository } from '@/modules/health/exerciseRepository';
 import type { BodyMetric, WorkoutExerciseId } from '@/modules/health/types';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
+import { createFlashcardRepository } from '@/modules/study/flashcardRepository';
+import { REVIEW_DURATION_MS, reviewTitle } from '@/modules/study/reviewPlanner';
+import { newCardDueAt, schedule } from '@/modules/study/spacedRepetition';
 import { attachStudySeries } from '@/modules/study/studySeries';
+import { createStudySessionRepository } from '@/modules/study/studySessionRepository';
 import { createStudySubjectRepository } from '@/modules/study/subjectRepository';
 import { createStudyTopicRepository } from '@/modules/study/topicRepository';
-import type { StudyTopicId } from '@/modules/study/types';
+import type {
+  FlashcardId,
+  FlashcardSchedule,
+  ReviewRating,
+  StudyTopicId,
+} from '@/modules/study/types';
 
 /**
  * Dados sintéticos de 2 anos de uso para medir desempenho (Passo 10c). Só para testes e para o
  * teste de desempenho do aparelho, sempre num banco descartável: NUNCA no banco do usuário.
  *
  * Volume (decisão do Passo 10): ~6 eventos por dia, treino e estudo 4x por semana, medidas todo
- * mês, mais 8 semanas de repetições futuras (como o app mantém). As repetições são criadas pelo
+ * mês, mais 8 semanas de repetições futuras (como o app mantém). Passo 13: 2 flashcards por bloco
+ * de estudo concluído e as revisões deles (um evento por tópico nos dias com card vencendo), com
+ * o algoritmo de verdade, e a revisão pendente de cada tópico. As repetições são criadas pelo
  * serviço de séries de verdade; os eventos avulsos, pelo repositório; o resultado dos eventos
  * passados (concluído/pulado, séries de treino, sessões de estudo) é gravado direto em SQL.
  * Determinístico: a mesma semente e o mesmo `now` geram os mesmos dados.
@@ -42,6 +53,8 @@ export interface SyntheticDataSummary {
   readonly workoutSets: number;
   readonly studySessions: number;
   readonly measurements: number;
+  readonly flashcards: number;
+  readonly reviewLogs: number;
   readonly durationMs: number;
 }
 
@@ -385,6 +398,8 @@ export async function generateSyntheticData(
     }
   });
 
+  await addFlashcardReviews(deps, random, now);
+
   const count = async (sql: string) =>
     (await db.getFirst<{ n: number }>(`SELECT count(*) AS n FROM ${sql}`))?.n ?? 0;
   return {
@@ -392,6 +407,192 @@ export async function generateSyntheticData(
     workoutSets: await count('workout_sets WHERE deleted_at IS NULL'),
     studySessions: await count('study_sessions'),
     measurements: await count('body_measurements WHERE deleted_at IS NULL'),
+    flashcards: await count('flashcards WHERE deleted_at IS NULL'),
+    reviewLogs: await count('review_logs'),
     durationMs: Date.now() - startedAt,
   };
+}
+
+const CARDS_PER_BLOCK = 2;
+/** Errei 10%, Difícil 15%, Bom 60%, Fácil 15%. */
+function syntheticRating(random: () => number): ReviewRating {
+  const roll = random();
+  return roll < 0.1 ? 1 : roll < 0.25 ? 2 : roll < 0.85 ? 3 : 4;
+}
+
+interface SimulatedCard {
+  readonly id: FlashcardId;
+  readonly topicId: StudyTopicId;
+  readonly sessionId: string;
+  readonly createdAt: EpochMs;
+  readonly index: number;
+  schedule: FlashcardSchedule;
+}
+
+/**
+ * Cards dos blocos concluídos e as revisões até `now`: a cada dia, cada tópico com card vencendo
+ * tem uma revisão às 20:00 (concluída 90%, pulada 10%), com as respostas no histórico. Depois, a
+ * revisão pendente de cada tópico, como o app deixaria.
+ */
+async function addFlashcardReviews(
+  deps: RepositoryDependencies & { readonly db: SqlDatabase },
+  random: () => number,
+  now: EpochMs,
+): Promise<void> {
+  await deps.db.transaction(async (tx) => {
+    const scoped = { ...deps, db: tx };
+    const events = createEventRepository(scoped);
+    const sessions = createStudySessionRepository(scoped);
+    const blocks = await tx.getAll<{ session_id: string; topic_id: string; end_at: number }>(
+      `SELECT s.id AS session_id, s.topic_id, e.end_at FROM events e
+       JOIN study_sessions s ON s.event_id = e.id
+       WHERE e.kind = 'study_block' AND e.status = 'completed' AND s.topic_id IS NOT NULL
+       ORDER BY e.end_at, e.id`,
+    );
+    const cards: SimulatedCard[] = blocks.flatMap((block) =>
+      Array.from({ length: CARDS_PER_BLOCK }, (_, index) => ({
+        id: deps.ids.newId<FlashcardId>(),
+        topicId: block.topic_id as StudyTopicId,
+        sessionId: block.session_id,
+        createdAt: block.end_at,
+        index,
+        schedule: {
+          state: 'new' as const,
+          easeFactor: 2.5,
+          intervalDays: 0,
+          repetitions: 0,
+          lapses: 0,
+          nextReviewAt: newCardDueAt(block.end_at),
+          lastReviewedAt: null,
+        },
+      })),
+    );
+    const topics = [...new Set(cards.map((card) => card.topicId))];
+    const titles = new Map<StudyTopicId, string>();
+    for (const topicId of topics) {
+      const row = await tx.getFirst<{ title: string }>(
+        'SELECT title FROM study_topics WHERE id = ?',
+        [topicId],
+      );
+      titles.set(topicId, row?.title ?? '');
+    }
+
+    /** Respostas, gravadas depois dos cards (chave estrangeira). */
+    const logs: (string | number | null)[][] = [];
+    const first = cards[0];
+    const today = startOfDay(now);
+    for (let day = first === undefined ? today : startOfDay(first.createdAt); day < today;) {
+      const nextDay = addDays(day, 1);
+      for (const topicId of topics) {
+        const due = cards.filter(
+          (card) =>
+            card.topicId === topicId &&
+            card.createdAt < day &&
+            card.schedule.state !== 'mastered' &&
+            (card.schedule.nextReviewAt ?? Infinity) < nextDay,
+        );
+        if (due.length === 0) continue;
+        const startAt = atTime(day, 20);
+        const event = await events.create({
+          moduleType: 'study',
+          kind: 'review',
+          title: reviewTitle(titles.get(topicId) ?? ''),
+          startAt,
+          endAt: startAt + REVIEW_DURATION_MS,
+        });
+        await sessions.createForReview(event.id, topicId, startAt);
+        const endAt = startAt + REVIEW_DURATION_MS;
+        if (random() < 0.1) {
+          await tx.run(`UPDATE events SET status = 'skipped', updated_at = ? WHERE id = ?`, [
+            endAt,
+            event.id,
+          ]);
+          continue;
+        }
+        const session = await sessions.getByEventId(event.id);
+        if (session === null) continue;
+        for (const [position, card] of due.entries()) {
+          const reviewedAt = startAt + (position + 1) * 20_000;
+          const rating = syntheticRating(random);
+          const next = schedule(card.schedule, rating, reviewedAt);
+          logs.push([
+            deps.ids.newId(),
+            card.id,
+            session.id,
+            rating,
+            reviewedAt,
+            card.schedule.nextReviewAt,
+            card.schedule.intervalDays,
+            next.intervalDays,
+            card.schedule.easeFactor,
+            next.easeFactor,
+            3000 + Math.floor(random() * 9000),
+          ]);
+          card.schedule = next;
+        }
+        await tx.run(
+          `UPDATE events SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ?`,
+          [endAt, endAt, event.id],
+        );
+        await tx.run(
+          `UPDATE study_sessions SET duration_sec = ?, duration_is_planned = 1, studied_at = ?,
+             updated_at = ? WHERE id = ?`,
+          [REVIEW_DURATION_MS / 1000, endAt, endAt, session.id],
+        );
+      }
+      day = nextDay;
+    }
+
+    // Os cards como ficaram (as linhas entram com o agendamento final; o histórico já está acima).
+    for (const card of cards) {
+      const { schedule: state } = card;
+      await tx.run(
+        `INSERT INTO flashcards (id, topic_id, source_session_id, origin, front, back, state,
+           ease_factor, interval_days, repetitions, lapses, next_review_at, last_reviewed_at,
+           created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        [
+          card.id,
+          card.topicId,
+          card.sessionId,
+          `Pergunta ${card.index + 1} do estudo: qual é a ideia principal e onde ela falha?`,
+          'Resposta curta com a ideia principal, um exemplo e o caso em que a regra não vale.',
+          state.state,
+          state.easeFactor,
+          state.intervalDays,
+          state.repetitions,
+          state.lapses,
+          state.nextReviewAt,
+          state.lastReviewedAt,
+          card.createdAt,
+          state.lastReviewedAt ?? card.createdAt,
+        ],
+      );
+    }
+
+    for (const log of logs) {
+      await tx.run(
+        `INSERT INTO review_logs (id, flashcard_id, session_id, rating, reviewed_at, due_at,
+           prev_interval_days, new_interval_days, prev_ease_factor, new_ease_factor, response_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        log,
+      );
+    }
+
+    // A revisão pendente de cada tópico, no dia do card que vence primeiro (amanhã ou depois).
+    const flashcards = createFlashcardRepository(scoped);
+    for (const topicId of topics) {
+      const earliest = await flashcards.earliestDue(topicId);
+      if (earliest === null) continue;
+      const startAt = atTime(Math.max(startOfDay(earliest), addDays(today, 1)), 20);
+      const event = await events.create({
+        moduleType: 'study',
+        kind: 'review',
+        title: reviewTitle(titles.get(topicId) ?? ''),
+        startAt,
+        endAt: startAt + REVIEW_DURATION_MS,
+      });
+      await sessions.createForReview(event.id, topicId, startAt);
+    }
+  });
 }

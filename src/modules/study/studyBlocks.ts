@@ -18,6 +18,8 @@ import type { StudyCaptureDraft } from './studyCapture';
 import { captureIssues } from './studyCapture';
 import type { StudySessionContentRepository } from './studySessionContentRepository';
 import { createStudySessionContentRepository } from './studySessionContentRepository';
+import type { ReviewPlan } from './reviewPlanner';
+import { NO_REVIEW_PLAN, planNextReview } from './reviewPlanner';
 import { studyXpRewards } from './studyXp';
 import type { TopicHistory } from './studyTimer';
 import { createStudyTopicRepository } from './topicRepository';
@@ -57,6 +59,12 @@ export interface StudyBlockState {
 interface StatusResult {
   readonly event: AgendaEvent | null;
   readonly xp: XpChange;
+}
+
+/** Concluir também marca (ou move) a próxima revisão do tópico. */
+export interface ConcludedStudyBlock extends StudyBlockState {
+  /** change 'none' = o tópico não tem cards: a tela sugere criar. */
+  readonly review: ReviewPlan;
 }
 
 export interface StartedStudyBlock extends StudyBlockState {
@@ -122,11 +130,12 @@ export interface StudyBlockService {
   saveDraft(eventId: EventId, draft: StudyCaptureDraft): Promise<StudySessionContent | null>;
   /**
    * Concluir numa transação: grava os textos, para o cronômetro, marca a sessão como estudada
-   * (sem tempo cronometrado vale a duração planejada do evento) e o evento como concluído.
+   * (sem tempo cronometrado vale a duração planejada do evento), o evento como concluído, dá o XP
+   * e marca a próxima revisão do tópico (Passo 13; nada se o tópico não tiver cards).
    * Lança ValidationError: blankSummary/feynmanExplanation required, ou status/locked se o bloco
    * não está aberto.
    */
-  conclude(eventId: EventId, draft: StudyCaptureDraft): Promise<StudyBlockState | null>;
+  conclude(eventId: EventId, draft: StudyCaptureDraft): Promise<ConcludedStudyBlock | null>;
 }
 
 export function createStudyBlockService(
@@ -163,6 +172,8 @@ export function createStudyBlockService(
       readonly events: EventRepository;
       readonly sessions: StudySessionRepository;
       readonly contents: StudySessionContentRepository;
+      /** Dependências da transação, para o que não está acima. */
+      readonly scoped: RepositoryDependencies;
       /** Muda a situação e acerta o XP na mesma transação. */
       readonly setStatus: (status: EventStatus) => Promise<StatusResult>;
     }) => Promise<T>,
@@ -180,7 +191,7 @@ export function createStudyBlockService(
         if (changed === null) return { event: null, xp: NO_XP_CHANGE };
         return { event: changed, xp: await settleEventXp(scoped, changed, studyXpRewards) };
       };
-      return work({ event, session, events, sessions, contents, setStatus });
+      return work({ event, session, events, sessions, contents, scoped, setStatus });
     });
   }
 
@@ -301,20 +312,33 @@ export function createStudyBlockService(
     },
 
     conclude(eventId, draft) {
-      return withBlock(eventId, async ({ event, session, sessions, contents, setStatus }) => {
-        const open = event.status === 'scheduled' || event.status === 'in_progress';
-        if (!open || session.studiedAt !== null) {
-          throw new ValidationError([{ field: 'status', rule: 'locked' }]);
-        }
-        const issues = captureIssues(draft);
-        if (issues.length > 0) throw new ValidationError(issues);
+      return withBlock(
+        eventId,
+        async ({ event, session, sessions, contents, scoped, setStatus }) => {
+          const open = event.status === 'scheduled' || event.status === 'in_progress';
+          if (!open || session.studiedAt !== null) {
+            throw new ValidationError([{ field: 'status', rule: 'locked' }]);
+          }
+          const issues = captureIssues(draft);
+          if (issues.length > 0) throw new ValidationError(issues);
 
-        await contents.save(session.id, draft);
-        await sessions.pauseTimer(eventId);
-        const plannedSec = (event.endAt - event.startAt) / 1000;
-        const concluded = await sessions.conclude(eventId, plannedSec);
-        return state(await setStatus('completed'), concluded);
-      });
+          await contents.save(session.id, draft);
+          await sessions.pauseTimer(eventId);
+          const plannedSec = (event.endAt - event.startAt) / 1000;
+          const concluded = await sessions.conclude(eventId, plannedSec);
+          const result = state(await setStatus('completed'), concluded);
+          if (result === null) return null;
+          const review =
+            session.topicId === null
+              ? NO_REVIEW_PLAN
+              : await planNextReview(scoped, session.topicId, {
+                  anchorAt: event.startAt,
+                  isDemo: event.isDemo,
+                  createIfMissing: true,
+                });
+          return { ...result, review };
+        },
+      );
     },
   };
 }

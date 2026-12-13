@@ -29,6 +29,7 @@ export const XP_SOURCE_LABEL: Readonly<Record<XpSourceType, string>> = {
   blank_summary: 'Resumo em Branco',
   feynman_explanation: 'Explicação Feynman',
   review_on_time: 'Revisão no prazo',
+  review_late: 'Revisão atrasada',
 };
 
 function sum(entries: readonly XpLedgerEntry[]): number {

@@ -76,8 +76,12 @@ afterAll(() => handle.close());
 
 describe('dados sintéticos de 2 anos', () => {
   it('têm o volume combinado: ~6 eventos por dia, treino e estudo 4x por semana, medidas mensais', async () => {
-    expect(summary.events / DAYS).toBeGreaterThan(5.5);
-    expect(summary.events / DAYS).toBeLessThan(7);
+    const reviews = await handle.db.getFirst<{ n: number }>(
+      `SELECT count(*) AS n FROM events WHERE kind = 'review'`,
+    );
+    const withoutReviews = summary.events - (reviews?.n ?? 0);
+    expect(withoutReviews / DAYS).toBeGreaterThan(5.5);
+    expect(withoutReviews / DAYS).toBeLessThan(7);
 
     const perKind = await handle.db.getAll<{ kind: string; n: number }>(
       `SELECT kind, count(*) AS n FROM events WHERE start_at < ? GROUP BY kind`,
@@ -92,8 +96,30 @@ describe('dados sintéticos de 2 anos', () => {
 
     // Treinos concluídos têm 6 exercícios x 3 séries; estudos concluídos, sessão e texto.
     expect(summary.workoutSets).toBeGreaterThan(5000);
-    expect(summary.studySessions).toBe(count('study_block') + (await futureStudyBlocks()));
+    expect(summary.studySessions).toBe(
+      count('study_block') + (await futureStudyBlocks()) + (reviews?.n ?? 0),
+    );
     expect(summary.measurements).toBeGreaterThan(100);
+  });
+
+  it('têm 2 cards por bloco de estudo concluído, revisões quase diárias e uma pendente por tópico', async () => {
+    const completedBlocks = await handle.db.getFirst<{ n: number }>(
+      `SELECT count(*) AS n FROM events WHERE kind = 'study_block' AND status = 'completed'`,
+    );
+    expect(summary.flashcards).toBe(2 * (completedBlocks?.n ?? 0));
+    expect(summary.reviewLogs).toBeGreaterThan(3 * summary.flashcards);
+
+    const reviews = await handle.db.getAll<{ status: string; n: number }>(
+      `SELECT e.status, count(*) AS n FROM events e WHERE e.kind = 'review' GROUP BY e.status`,
+    );
+    const count = (status: string) => reviews.find((row) => row.status === status)?.n ?? 0;
+    expect(count('completed') / 730).toBeGreaterThan(1);
+    expect(count('completed') / 730).toBeLessThanOrEqual(2);
+    expect(count('scheduled')).toBe(2);
+    const mastered = await handle.db.getFirst<{ n: number }>(
+      `SELECT count(*) AS n FROM flashcards WHERE state = 'mastered'`,
+    );
+    expect(mastered?.n).toBeGreaterThan(0);
   });
 
   it('seguem 8 semanas à frente, como o app mantém', async () => {
@@ -300,6 +326,8 @@ it('textos do resultado', () => {
         workoutSets: 6390,
         studySessions: 450,
         measurements: 147,
+        flashcards: 724,
+        reviewLogs: 6049,
         durationMs: 3240,
       },
       sizeBytes: 2.1 * 1024 * 1024,
@@ -307,7 +335,7 @@ it('textos do resultado', () => {
     }),
   ).toBe(
     '4.848 eventos · 6.390 séries de treino · 450 sessões de estudo · 147 medidas · ' +
-      'gerado em 3,2 s · banco com 2,1 MB',
+      '724 flashcards · 6.049 respostas · gerado em 3,2 s · banco com 2,1 MB',
   );
   expect(timingText({ name: 'x', medianMs: 3.14, maxMs: 4 })).toBe('3,1 ms (máx. 4,0 ms)');
 });

@@ -1,6 +1,7 @@
 import type { EventId } from '@/core/agenda/types';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { DataIntegrityError, ValidationError } from '@/core/errors';
+import type { EpochMs } from '@/core/types/primitives';
 
 import type {
   ReviewRating,
@@ -23,6 +24,7 @@ export interface StudySessionRow {
   readonly studied_at: number | null;
   readonly timer_started_at: number | null;
   readonly duration_is_planned: number;
+  readonly review_planned_at: number | null;
   readonly created_at: number;
   readonly updated_at: number;
 }
@@ -41,6 +43,8 @@ export const STUDY_SESSION_COLUMN_NAMES = [
   // Migration v2 (ADD COLUMN acrescenta no fim da tabela).
   'timer_started_at',
   'duration_is_planned',
+  // Migration v9.
+  'review_planned_at',
 ] as const;
 const COLUMNS = STUDY_SESSION_COLUMN_NAMES.join(', ');
 
@@ -88,8 +92,22 @@ export interface StudySessionRepository {
    * e pode já ter sido excluído (a tela mostra "tópico excluído", como num bloco avulso).
    */
   createForOccurrence(eventId: EventId, topicId: StudyTopicId): Promise<void>;
+  /**
+   * Sessão de um evento de revisão marcado pelo app, com o início que ele deu ao evento
+   * (review_planned_at). O evento já precisa existir.
+   */
+  createForReview(eventId: EventId, topicId: StudyTopicId, plannedAt: EpochMs): Promise<void>;
   /** Sessão do evento; null = o evento não tem sessão. */
   getByEventId(eventId: EventId): Promise<StudySession | null>;
+  /**
+   * A revisão em aberto (agendada ou em andamento) do tópico com o início mais tarde, e o início que
+   * o app deu a ela (null = início que não foi o app que deu). null = nenhuma.
+   */
+  pendingReview(
+    topicId: StudyTopicId,
+  ): Promise<{ readonly eventId: EventId; readonly plannedAt: EpochMs | null } | null>;
+  /** Anota o início que o app deu à revisão ao movê-la. */
+  setReviewPlannedAt(eventId: EventId, plannedAt: EpochMs): Promise<void>;
   /**
    * Troca o tópico enquanto a sessão não foi concluída (studied_at nulo). null = não existe ou já
    * concluída (o tópico fica fixo). Lança ValidationError (topicId) se o tópico não existir mais.
@@ -107,7 +125,10 @@ export interface StudySessionRepository {
    * vivos que foram pausados, para avisar na tela.
    */
   pauseOtherTimers(eventId: EventId): Promise<readonly string[]>;
-  /** Sessões concluídas do tópico em eventos vivos, sem contar a do evento `exceptEventId`. */
+  /**
+   * Blocos de estudo concluídos do tópico em eventos vivos, sem contar o evento `exceptEventId`.
+   * Revisões não contam.
+   */
   topicHistory(topicId: StudyTopicId, exceptEventId: EventId): Promise<TopicHistory>;
   /**
    * Marca a sessão como estudada agora (o cronômetro precisa estar parado). Sem tempo cronometrado,
@@ -160,6 +181,40 @@ export function createStudySessionRepository({
 
   return {
     getByEventId,
+
+    async createForReview(eventId, topicId, plannedAt) {
+      const now = clock.now();
+      await db.run(
+        `INSERT INTO ${TABLE} (id, event_id, topic_id, subject_id, review_planned_at, created_at,
+           updated_at)
+         VALUES (?, ?, ?, NULL, ?, ?, ?)`,
+        [ids.newId<StudySessionId>(), eventId, topicId, plannedAt, now, now],
+      );
+    },
+
+    async pendingReview(topicId) {
+      // Pelo índice do tópico, só as sessões não concluídas (studied_at nulo); o evento, pela chave.
+      const row = await db.getFirst<{ event_id: string; review_planned_at: number | null }>(
+        `SELECT s.event_id, s.review_planned_at FROM ${TABLE} s
+         CROSS JOIN events e ON e.id = s.event_id
+         WHERE s.topic_id = ? AND s.studied_at IS NULL
+           AND e.deleted_at IS NULL AND e.kind = 'review'
+           AND e.status IN ('scheduled', 'in_progress')
+         ORDER BY e.start_at DESC, e.id DESC LIMIT 1`,
+        [topicId],
+      );
+      return row === null
+        ? null
+        : { eventId: row.event_id as EventId, plannedAt: row.review_planned_at };
+    },
+
+    async setReviewPlannedAt(eventId, plannedAt) {
+      await db.run(`UPDATE ${TABLE} SET review_planned_at = ?, updated_at = ? WHERE event_id = ?`, [
+        plannedAt,
+        clock.now(),
+        eventId,
+      ]);
+    },
 
     async createForOccurrence(eventId, topicId) {
       const now = clock.now();
@@ -256,7 +311,7 @@ export function createStudySessionRepository({
     async topicHistory(topicId, exceptEventId) {
       const row = await db.getFirst<{ count: number; last: number | null }>(
         `SELECT count(*) AS count, max(s.studied_at) AS last FROM ${TABLE} s
-         JOIN events e ON e.id = s.event_id AND e.deleted_at IS NULL
+         JOIN events e ON e.id = s.event_id AND e.deleted_at IS NULL AND e.kind = 'study_block'
          WHERE s.topic_id = ? AND s.studied_at IS NOT NULL AND s.event_id <> ?`,
         [topicId, exceptEventId],
       );
