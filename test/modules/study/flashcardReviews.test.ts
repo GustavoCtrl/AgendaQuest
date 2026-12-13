@@ -8,13 +8,14 @@ import { seriesModuleHooks } from '@/modules/seriesHooks';
 import {
   ACTIVE_CARD,
   FLASHCARD_COLUMN_NAMES,
+  createFlashcardRepository,
   FLASHCARD_PAGE_SIZE,
 } from '@/modules/study/flashcardRepository';
 import type { FlashcardService } from '@/modules/study/flashcardService';
 import { createFlashcardService } from '@/modules/study/flashcardService';
 import { REVIEW_DURATION_MS } from '@/modules/study/reviewPlanner';
 import type { ReviewService } from '@/modules/study/reviewService';
-import { createReviewService } from '@/modules/study/reviewService';
+import { createReviewService, reviewDueBefore } from '@/modules/study/reviewService';
 import type { StudyBlockService } from '@/modules/study/studyBlocks';
 import { createStudyBlockService } from '@/modules/study/studyBlocks';
 import { EMPTY_CAPTURE } from '@/modules/study/studyCapture';
@@ -315,6 +316,53 @@ describe('a revisão', () => {
     expect(resumed?.tally).toEqual({ answered: 1, remembered: 1 });
   });
 
+  it('rever no fim um card errado conta só a primeira resposta', async () => {
+    const review = await studiedWithCards('A', 'B');
+    harness.clock.set(at(1, 19, 2));
+    const [a, b] = (await reviews.details(review.id))?.cards ?? [];
+    if (a === undefined || b === undefined) throw new Error('sem cards');
+    await reviews.rate(review.id, a.id, again, null);
+    await reviews.rate(review.id, b.id, good, null);
+    // Retomar: o errado volta no fim da fila, separado dos que faltam.
+    const resumed = await reviews.details(review.id);
+    expect(resumed?.cards).toEqual([]);
+    expect(resumed?.retry.map((due) => due.front)).toEqual(['A']);
+
+    harness.clock.set(at(1, 19, 3));
+    await reviews.rate(review.id, a.id, again, null);
+    expect((await reviews.details(review.id))?.retry.map((due) => due.front)).toEqual(['A']);
+    harness.clock.set(at(1, 19, 4));
+    const retried = await reviews.rate(review.id, a.id, good, null);
+    expect(retried?.card.nextReviewAt).toBe(at(2, 0));
+    const done = await reviews.details(review.id);
+    expect(done?.retry).toEqual([]);
+    expect(done?.tally).toEqual({ answered: 2, remembered: 1 });
+  });
+
+  it('conta numa consulta os cards por responder de cada revisão', async () => {
+    const review = await studiedWithCards('A', 'B');
+    harness.clock.set(at(1, 19, 2));
+    const repository = createFlashcardRepository(harness.deps);
+    const dueBefore = reviewDueBefore(review.startAt, harness.clock.now());
+    const ask = () =>
+      repository.dueCounts([
+        { eventId: review.id, dueBefore },
+        { eventId: 'sumiu' as EventId, dueBefore },
+      ]);
+    expect([...(await ask())]).toEqual([[review.id, 2]]);
+
+    const [a, b] = (await reviews.details(review.id))?.cards ?? [];
+    if (a === undefined || b === undefined) throw new Error('sem cards');
+    await reviews.rate(review.id, a.id, again, null);
+    expect([...(await ask())]).toEqual([[review.id, 2]]); // o errado ainda falta rever
+    await reviews.rate(review.id, b.id, good, null);
+    expect([...(await ask())]).toEqual([[review.id, 1]]);
+    harness.clock.set(at(1, 19, 3));
+    await reviews.rate(review.id, a.id, good, null);
+    expect((await ask()).size).toBe(0);
+    expect((await repository.dueCounts([])).size).toBe(0);
+  });
+
   it('concluir no dia: +10 Intelecto e a próxima revisão no dia do card que vence primeiro', async () => {
     const review = await studiedWithCards('A', 'B');
     harness.clock.set(at(1, 19, 10));
@@ -343,6 +391,18 @@ describe('a revisão', () => {
     expect(await reviews.details(concluded?.review.event?.id as EventId)).toMatchObject({
       cards: [expect.objectContaining({ front: 'B' })],
     });
+  });
+
+  it('concluir antes do dia marcado conta como em dia: +10 Intelecto e +5 Disciplina', async () => {
+    const review = await studiedWithCards('A');
+    expect(review.startAt).toBe(at(1, 19));
+    harness.clock.set(at(0, 22));
+    await rateAll(review.id);
+    const early = await reviews.conclude(review.id);
+    expect(early?.xp.granted.map((entry) => [entry.sourceType, entry.amount])).toEqual([
+      ['event_completed', 5],
+      ['review_on_time', 10],
+    ]);
   });
 
   it('concluir depois do dia: +5 Intelecto; sem nenhum card respondido: só a Disciplina', async () => {
@@ -553,5 +613,21 @@ describe('consultas', () => {
       );
       expect(plan.map((row) => row.detail).join(' | ')).toContain('idx_flashcards_topic_due');
     }
+  });
+
+  it('a contagem do cartão da agenda usa o mesmo índice', async () => {
+    const review = await studiedWithCards('A');
+    const spy = jest.spyOn(harness.handle.db, 'getAll');
+    await createFlashcardRepository(harness.deps).dueCounts([
+      { eventId: review.id, dueBefore: reviewDueBefore(review.startAt, harness.clock.now()) },
+    ]);
+    const [sql, params] = spy.mock.calls[0] ?? [];
+    spy.mockRestore();
+    if (sql === undefined) throw new Error('sem consulta');
+    const plan = await harness.handle.db.getAll<{ detail: string }>(
+      `EXPLAIN QUERY PLAN ${sql}`,
+      params,
+    );
+    expect(plan.map((row) => row.detail).join(' | ')).toContain('idx_flashcards_topic_due');
   });
 });

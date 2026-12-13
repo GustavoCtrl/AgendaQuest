@@ -18,12 +18,17 @@ export function entryTimeLabel(entry: DayEntry): string {
 
 interface EventCardProps {
   readonly entry: DayEntry;
+  /** Detalhe do módulo no fim da linha de baixo (ex.: "5 cards" numa revisão). */
+  readonly detail?: string | null;
   /** Sem onPress o cartão é só leitura. */
   readonly onPress?: () => void;
 }
 
-/** Cartão minimalista: faixa e fundo pastel do módulo, horário, título, status e ↻ se repete. */
-export function EventCard({ entry, onPress }: EventCardProps) {
+/**
+ * Cartão minimalista: faixa e fundo pastel do módulo, horário, título, status, detalhe do módulo e
+ * ↻ se repete.
+ */
+export function EventCard({ entry, detail = null, onPress }: EventCardProps) {
   const { event } = entry;
   const { appearance } = moduleDefinition(event.moduleType);
   const moduleLabel = moduleKindLabel(event);
@@ -36,7 +41,7 @@ export function EventCard({ entry, onPress }: EventCardProps) {
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${event.title}, ${time}, ${moduleLabel}${status ? `, ${status}` : ''}${repeats ? ', repete' : ''}`}
+      accessibilityLabel={`${event.title}, ${time}, ${moduleLabel}${status ? `, ${status}` : ''}${detail ? `, ${detail}` : ''}${repeats ? ', repete' : ''}`}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [
@@ -61,6 +66,7 @@ export function EventCard({ entry, onPress }: EventCardProps) {
           {repeats ? <Text style={styles.metaText}>↻</Text> : null}
           <Text style={styles.metaText}>{moduleLabel}</Text>
           {status ? <Text style={styles.metaText}>· {status}</Text> : null}
+          {detail ? <Text style={styles.metaText}>· {detail}</Text> : null}
         </View>
       </View>
     </Pressable>

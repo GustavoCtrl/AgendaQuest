@@ -12,6 +12,7 @@ import type { WorkoutExerciseId } from '@/modules/health/types';
 import { createWorkoutSetRepository } from '@/modules/health/workoutSetRepository';
 import { seriesModuleHooks } from '@/modules/seriesHooks';
 import { createFlashcardRepository } from '@/modules/study/flashcardRepository';
+import { reviewCountRequests } from '@/modules/study/reviewCardCounts';
 import { createReviewLogRepository } from '@/modules/study/reviewLogRepository';
 import { createStudySessionRepository } from '@/modules/study/studySessionRepository';
 import { createStudySubjectRepository } from '@/modules/study/subjectRepository';
@@ -92,7 +93,9 @@ export async function prepareHotQueries(
   const exerciseId = exerciseRow.exercise_id as WorkoutExerciseId;
   const topicId = topicRow.topic_id as StudyTopicId;
   const thisWeek = weekWindow(now, 0);
-  const weekIds = (await events.listInWindow(thisWeek)).map((event) => event.id);
+  const weekEvents = await events.listInWindow(thisWeek);
+  const weekIds = weekEvents.map((event) => event.id);
+  const weekReviews = reviewCountRequests(weekEvents, now);
   // Página do histórico de 1 ano atrás: o cursor é o treino mais recente daquela época.
   const yearAgo = await deps.db.getFirst<{ id: string; start_at: number }>(
     `SELECT e.id, e.start_at FROM events e
@@ -167,12 +170,20 @@ export async function prepareHotQueries(
       run: () => flashcards.dueForReview(topicId, reviewDayEnd, pendingSession.id),
     },
     {
+      name: 'Revisões: cards errados a rever',
+      run: () => flashcards.retryForReview(lastReviewSession.id),
+    },
+    {
       name: 'Revisões: acertos da revisão',
       run: () => reviewLogs.tally(lastReviewSession.id),
     },
     { name: 'Revisões: próxima data do tópico', run: () => flashcards.earliestDue(topicId) },
     { name: 'Revisões: revisão pendente do tópico', run: () => sessions.pendingReview(topicId) },
     { name: 'Revisões: cards do tópico (página)', run: () => flashcards.topicPage(topicId) },
+    {
+      name: 'Revisões: cards por revisão (agenda da semana)',
+      run: () => flashcards.dueCounts(weekReviews),
+    },
   ];
 }
 

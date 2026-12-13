@@ -60,7 +60,7 @@ export const XP_SOURCE_TYPES = [
   'blank_summary', // Intelecto
   'feynman_explanation', // Intelecto
   'review_on_time', // Intelecto: revisão concluída no dia marcado
-  'review_late', // Intelecto: revisão concluída depois desse dia
+  'review_late', // Intelecto: revisão concluída depois do dia marcado
 ] as const;
 export type XpSourceType = (typeof XP_SOURCE_TYPES)[number];
 

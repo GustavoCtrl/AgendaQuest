@@ -1,3 +1,4 @@
+import type { EventId } from '@/core/agenda/types';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { DataIntegrityError } from '@/core/errors';
 import type { EpochMs } from '@/core/types/primitives';
@@ -12,7 +13,7 @@ import type {
   StudySessionId,
   StudyTopicId,
 } from './types';
-import { FLASHCARD_ORIGINS, FLASHCARD_STATES } from './types';
+import { FLASHCARD_ORIGINS, FLASHCARD_STATES, REVIEW_RATING } from './types';
 
 export interface FlashcardRow {
   readonly id: string;
@@ -61,6 +62,14 @@ const COLUMNS = FLASHCARD_COLUMN_NAMES.join(', ');
  */
 export const ACTIVE_CARD =
   "deleted_at IS NULL AND state IN ('new', 'learning', 'review', 'relearning')";
+
+/** Ids dos cards cuja última resposta na sessão ?1 foi a nota ?2 (Errei). */
+const RETRY_CARD_IDS = `SELECT r.flashcard_id FROM review_logs r
+  WHERE r.session_id = ?1 AND r.rating = ?2
+    AND r.reviewed_at = (
+      SELECT max(last.reviewed_at) FROM review_logs last
+      WHERE last.session_id = ?1 AND last.flashcard_id = r.flashcard_id
+    )`;
 
 function isState(value: string): value is FlashcardState {
   return (FLASHCARD_STATES as readonly string[]).includes(value);
@@ -152,6 +161,19 @@ export interface FlashcardRepository {
     dueBefore: EpochMs,
     sessionId: StudySessionId,
   ): Promise<Flashcard[]>;
+  /**
+   * Cards errados na sessão de revisão: a última resposta deles nela foi Errei. Voltam no fim da
+   * fila, também quando a revisão é retomada. Do erro mais antigo ao mais novo.
+   */
+  retryForReview(sessionId: StudySessionId): Promise<Flashcard[]>;
+  /**
+   * Quantos cards cada revisão tem por responder, numa consulta só (o cartão da agenda mostra
+   * "5 cards"): os de dueForReview, com o limite de vencimento de cada revisão, mais os de
+   * retryForReview. Revisão sem tópico ou sem cards fica fora do mapa.
+   */
+  dueCounts(
+    reviews: readonly { readonly eventId: EventId; readonly dueBefore: EpochMs }[],
+  ): Promise<ReadonlyMap<EventId, number>>;
 }
 
 export function createFlashcardRepository({
@@ -293,6 +315,45 @@ export function createFlashcardRepository({
         [topicId, dueBefore, sessionId],
       );
       return rows.map(rowToFlashcard);
+    },
+
+    async retryForReview(sessionId) {
+      const rows = await db.getAll<FlashcardRow>(
+        `SELECT ${COLUMNS} FROM ${TABLE}
+         WHERE ${ACTIVE_CARD} AND id IN (${RETRY_CARD_IDS})
+         ORDER BY last_reviewed_at, id`,
+        [sessionId, REVIEW_RATING.again],
+      );
+      return rows.map(rowToFlashcard);
+    },
+
+    async dueCounts(reviews) {
+      const counts = new Map<EventId, number>();
+      if (reviews.length === 0) return counts;
+      const rows = await db.getAll<{ event_id: string; due: number }>(
+        `WITH pick(event_id, due_before) AS (VALUES ${reviews.map(() => '(?, ?)').join(', ')})
+         SELECT pick.event_id AS event_id,
+           (SELECT count(*) FROM ${TABLE}
+            WHERE topic_id = s.topic_id AND ${ACTIVE_CARD} AND next_review_at < pick.due_before
+              AND NOT EXISTS (
+                SELECT 1 FROM review_logs r
+                WHERE r.session_id = s.id AND r.flashcard_id = ${TABLE}.id
+              ))
+           + (SELECT count(*) FROM ${TABLE} WHERE ${ACTIVE_CARD} AND id IN (
+                SELECT r.flashcard_id FROM review_logs r
+                WHERE r.session_id = s.id AND r.rating = ?${reviews.length * 2 + 1}
+                  AND r.reviewed_at = (
+                    SELECT max(last.reviewed_at) FROM review_logs last
+                    WHERE last.session_id = s.id AND last.flashcard_id = r.flashcard_id
+                  ))) AS due
+         FROM pick CROSS JOIN study_sessions s ON s.event_id = pick.event_id
+         WHERE s.topic_id IS NOT NULL`,
+        [...reviews.flatMap((review) => [review.eventId, review.dueBefore]), REVIEW_RATING.again],
+      );
+      for (const row of rows) {
+        if (row.due > 0) counts.set(row.event_id as EventId, row.due);
+      }
+      return counts;
     },
   };
 }

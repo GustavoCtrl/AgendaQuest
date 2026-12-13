@@ -31,6 +31,7 @@ import { formatDayLong, formatDayTitle, formatWeekRange } from '@/core/agenda/fo
 import { useAgendaEvents } from '@/core/agenda/useAgendaEvents';
 import { useCharacter } from '@/core/gamification/useCharacter';
 import { useAppSetting } from '@/core/settings/useAppSetting';
+import { useEventCardDetails } from '@/modules/useEventCardDetails';
 import type { EventId } from '@/core/agenda/types';
 import type { EpochMs } from '@/core/types/primitives';
 
@@ -46,7 +47,7 @@ const MODES: readonly SegmentedOption<ViewMode>[] = [
 
 /**
  * Tela 1 — Agenda (spec 2): visão diária e semanal em lista, módulos diferenciados por cores pastéis.
- * Uma única consulta por período (spec 6.2: só a janela visível). Recarrega ao voltar o foco
+ * Uma consulta por período (spec 6.2: só a janela visível), mais uma para os cards das revisões. Recarrega ao voltar o foco
  * (ex.: depois de criar um evento no modal).
  */
 export default function AgendaScreen() {
@@ -62,6 +63,9 @@ export default function AgendaScreen() {
   const window = mode === 'day' ? dayWindow(anchor) : weekWindow(anchor, weekStartsOn);
   const days = mode === 'day' ? [anchor] : weekDays(anchor, weekStartsOn);
   const agenda = useAgendaEvents(window.start, window.end);
+  const cardDetails = useEventCardDetails(
+    agenda.state.status === 'ready' ? agenda.state.events : null,
+  );
   const { reload: reloadEvents } = agenda;
   const { reload: reloadSetting } = weekStartSetting;
   // Nível no topo (spec 2, Tela 1). Muda no Modo Foco: relê ao voltar.
@@ -150,11 +154,15 @@ export default function AgendaScreen() {
           </Pressable>
         </View>
       ) : mode === 'day' ? (
-        <DayList entries={groupEventsByDay(agenda.state.events, days)[0]?.entries ?? []} />
+        <DayList
+          entries={groupEventsByDay(agenda.state.events, days)[0]?.entries ?? []}
+          details={cardDetails}
+        />
       ) : (
         <WeekList
           days={groupEventsByDay(agenda.state.events, days)}
           today={today}
+          details={cardDetails}
           onOpenDay={openDay}
         />
       )}
@@ -201,12 +209,29 @@ function entryKey(entry: DayEntry): string {
   return entry.event.id;
 }
 
-function DayList({ entries }: { readonly entries: readonly DayEntry[] }) {
+/** O cartão de um evento, com o detalhe que o módulo acrescenta. */
+function renderCard(item: DayEntry, details: ReadonlyMap<EventId, string>) {
+  return (
+    <EventCard
+      entry={item}
+      detail={details.get(item.event.id) ?? null}
+      onPress={() => openEvent(item.event.id)}
+    />
+  );
+}
+
+function DayList({
+  entries,
+  details,
+}: {
+  readonly entries: readonly DayEntry[];
+  readonly details: ReadonlyMap<EventId, string>;
+}) {
   return (
     <FlatList
       data={entries}
       keyExtractor={entryKey}
-      renderItem={({ item }) => <EventCard entry={item} onPress={() => openEvent(item.event.id)} />}
+      renderItem={({ item }) => renderCard(item, details)}
       contentContainerStyle={[styles.list, entries.length === 0 && styles.listEmpty]}
       ItemSeparatorComponent={Separator}
       ListEmptyComponent={
@@ -219,10 +244,12 @@ function DayList({ entries }: { readonly entries: readonly DayEntry[] }) {
 function WeekList({
   days,
   today,
+  details,
   onOpenDay,
 }: {
   readonly days: readonly AgendaDay[];
   readonly today: EpochMs;
+  readonly details: ReadonlyMap<EventId, string>;
   readonly onOpenDay: (day: EpochMs) => void;
 }) {
   const sections = days.map((day) => ({ day: day.dayStart, data: day.entries }));
@@ -230,7 +257,7 @@ function WeekList({
     <SectionList
       sections={sections}
       keyExtractor={(entry: DayEntry, index) => `${entry.event.id}:${index}`}
-      renderItem={({ item }) => <EventCard entry={item} onPress={() => openEvent(item.event.id)} />}
+      renderItem={({ item }) => renderCard(item, details)}
       renderSectionHeader={({ section }) => (
         <Pressable
           accessibilityRole="button"

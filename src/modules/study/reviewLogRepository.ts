@@ -13,7 +13,10 @@ export interface ReviewTally {
 export interface ReviewLogRepository {
   /** Grava uma resposta. O histórico só recebe registros: um trigger impede UPDATE. */
   append(log: Omit<ReviewLog, 'id'>): Promise<ReviewLog>;
-  /** Quantas respostas a sessão de revisão tem, e quantas foram Bom ou Fácil. */
+  /**
+   * Quantos cards a sessão de revisão já respondeu, e de quantos a PRIMEIRA resposta foi Bom ou
+   * Fácil (um card errado e revisto no fim da sessão conta uma vez, como não lembrado).
+   */
   tally(sessionId: string): Promise<ReviewTally>;
 }
 
@@ -47,8 +50,10 @@ export function createReviewLogRepository({
 
     async tally(sessionId) {
       const row = await db.getFirst<{ answered: number; remembered: number | null }>(
-        `SELECT count(*) AS answered, sum(rating >= ?) AS remembered
-         FROM review_logs WHERE session_id = ?`,
+        // Coluna solta com min(): o SQLite devolve a nota da linha da primeira resposta do card.
+        `SELECT count(*) AS answered, sum(rating >= ?1) AS remembered
+         FROM (SELECT rating, min(reviewed_at) FROM review_logs
+               WHERE session_id = ?2 GROUP BY flashcard_id)`,
         [REVIEW_RATING.good, sessionId],
       );
       return { answered: row?.answered ?? 0, remembered: row?.remembered ?? 0 };

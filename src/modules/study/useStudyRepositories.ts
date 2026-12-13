@@ -5,6 +5,8 @@ import { useDeviceDependencies } from '@/core/database/useDeviceDependencies';
 
 import type { FlashcardService } from './flashcardService';
 import { createFlashcardService } from './flashcardService';
+import type { ReviewService } from './reviewService';
+import { createReviewService } from './reviewService';
 import type { StudyBlockService } from './studyBlocks';
 import { createStudyBlockService } from './studyBlocks';
 import type { StudySubjectRepository } from './subjectRepository';
@@ -35,4 +37,10 @@ export function useStudyBlockService(): StudyBlockService {
 export function useFlashcardService(): FlashcardService {
   const deps = useDeviceDependencies();
   return useMemo(() => createFlashcardService(deps), [deps]);
+}
+
+/** A revisão de flashcards (responder, concluir, pular, reabrir) ligada ao banco do aparelho. */
+export function useReviewService(): ReviewService {
+  const deps = useDeviceDependencies();
+  return useMemo(() => createReviewService(deps), [deps]);
 }

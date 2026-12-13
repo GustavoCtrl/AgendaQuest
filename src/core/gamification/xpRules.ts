@@ -1,4 +1,4 @@
-import { isSameDay } from '../agenda/calendar';
+import { startOfDay } from '../agenda/calendar';
 import type { EpochMs } from '../types/primitives';
 import type { Attribute, XpSourceType } from './types';
 
@@ -7,7 +7,7 @@ import type { Attribute, XpSourceType } from './types';
  * usam estes valores ao dizer o que o seu evento rendeu.
  */
 export const XP_AMOUNTS = {
-  /** Disciplina: concluído no mesmo dia (local) em que estava marcado. */
+  /** Disciplina: concluído em dia (até o fim do dia local marcado; adiantado também conta). */
   eventOnTime: 5,
   /** Disciplina: concluído depois desse dia. */
   eventLate: 2,
@@ -25,7 +25,7 @@ export const XP_AMOUNTS = {
   blankSummary: 10,
   /** Intelecto: explicação Feynman escrita. */
   feynmanExplanation: 10,
-  /** Intelecto: revisão de flashcards concluída no dia marcado, com pelo menos 1 card respondido. */
+  /** Intelecto: revisão de flashcards concluída em dia, com pelo menos 1 card respondido. */
   reviewOnTime: 10,
   /** Intelecto: a mesma revisão concluída depois desse dia. */
   reviewLate: 5,
@@ -39,11 +39,19 @@ export interface XpAward {
   readonly sourceType: XpSourceType;
 }
 
-/** Disciplina de qualquer evento concluído: pontual = concluído no dia em que estava marcado. */
+/**
+ * Em dia = concluído até o fim do dia (local) em que estava marcado. Concluir antes, até num dia
+ * anterior, conta como em dia: nada feito adiantado é rotulado como atrasado.
+ */
+export function completedOnTime(startAt: EpochMs, completedAt: EpochMs): boolean {
+  return startOfDay(completedAt) <= startOfDay(startAt);
+}
+
+/** Disciplina de qualquer evento concluído: +5 em dia, +2 atrasado. */
 export function disciplineAward(startAt: EpochMs, completedAt: EpochMs): XpAward {
   return {
     attribute: 'discipline',
-    amount: isSameDay(startAt, completedAt) ? XP_AMOUNTS.eventOnTime : XP_AMOUNTS.eventLate,
+    amount: completedOnTime(startAt, completedAt) ? XP_AMOUNTS.eventOnTime : XP_AMOUNTS.eventLate,
     sourceType: 'event_completed',
   };
 }

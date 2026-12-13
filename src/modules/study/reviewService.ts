@@ -5,6 +5,7 @@ import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { ValidationError } from '@/core/errors';
 import type { XpChange } from '@/core/gamification/eventXp';
+import type { EpochMs } from '@/core/types/primitives';
 import { NO_XP_CHANGE, settleEventXp } from '@/core/gamification/eventXp';
 
 import { createFlashcardRepository } from './flashcardRepository';
@@ -27,6 +28,8 @@ export interface ReviewDetails {
   readonly topic: StudyTopic | null;
   /** Cards ainda por responder nesta revisão, do vencimento mais antigo ao mais novo. */
   readonly cards: readonly Flashcard[];
+  /** Cards errados nesta revisão e ainda não acertados: voltam no fim da fila ao retomar. */
+  readonly retry: readonly Flashcard[];
   /** Respostas já dadas nesta revisão (a tela retoma de onde parou). */
   readonly tally: ReviewTally;
 }
@@ -75,6 +78,14 @@ export interface ReviewService {
    * apaga). Volta a "em andamento" se já tem respostas, senão a "agendado".
    */
   reopen(eventId: EventId): Promise<ReviewState | null>;
+}
+
+/**
+ * Até quando (exclusivo) um card precisa vencer para entrar na revisão: o fim do dia dela, ou o fim
+ * de hoje se ela ficou para trás.
+ */
+export function reviewDueBefore(startAt: EpochMs, now: EpochMs): EpochMs {
+  return addDays(startOfDay(Math.max(startAt, now)), 1);
 }
 
 function isOpen(event: AgendaEvent, session: StudySession): boolean {
@@ -135,20 +146,20 @@ export function createReviewService(
       const session = await createStudySessionRepository(deps).getByEventId(eventId);
       if (session === null) return null;
       const tally = await createReviewLogRepository(deps).tally(session.id);
-      if (session.topicId === null) return { event, session, topic: null, cards: [], tally };
+      if (session.topicId === null) {
+        return { event, session, topic: null, cards: [], retry: [], tally };
+      }
 
       const topic = await createStudyTopicRepository(deps).getById(session.topicId);
-      // Cards que vencem até o fim do dia da revisão (ou de hoje, se ela ficou para trás).
-      const day = startOfDay(Math.max(event.startAt, deps.clock.now()));
-      const cards =
-        topic === null
-          ? []
-          : await createFlashcardRepository(deps).dueForReview(
-              topic.id,
-              addDays(day, 1),
-              session.id,
-            );
-      return { event, session, topic, cards, tally };
+      if (topic === null) return { event, session, topic, cards: [], retry: [], tally };
+      const flashcards = createFlashcardRepository(deps);
+      const cards = await flashcards.dueForReview(
+        topic.id,
+        reviewDueBefore(event.startAt, deps.clock.now()),
+        session.id,
+      );
+      const retry = await flashcards.retryForReview(session.id);
+      return { event, session, topic, cards, retry, tally };
     },
 
     rate(eventId, cardId, rating, responseMs) {

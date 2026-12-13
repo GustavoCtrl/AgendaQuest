@@ -1,9 +1,12 @@
 import type { AgendaEvent } from '@/core/agenda/types';
 import type { EpochMs } from '@/core/types/primitives';
 import {
+  cardCountText,
   cardScheduleText,
   dayAndTimeText,
+  intervalText,
   relativeDayText,
+  rememberedText,
   reviewPlanText,
 } from '@/modules/study/flashcardText';
 import type { Flashcard } from '@/modules/study/types';
@@ -59,5 +62,26 @@ describe('reviewPlanText', () => {
 
   it('sem revisão: nada a dizer', () => {
     expect(reviewPlanText({ change: 'none', event: null }, NOW)).toBeNull();
+  });
+});
+
+describe('textos da revisão', () => {
+  it('conta os cards no singular e no plural', () => {
+    expect(cardCountText(1)).toBe('1 card');
+    expect(cardCountText(5)).toBe('5 cards');
+  });
+
+  it('mostra o intervalo em dias, meses ou anos', () => {
+    expect(intervalText(1)).toBe('1 d');
+    expect(intervalText(59)).toBe('59 d');
+    expect(intervalText(63)).toBe('2 meses');
+    expect(intervalText(200)).toBe('7 meses');
+    expect(intervalText(400)).toBe('1 ano');
+    expect(intervalText(800)).toBe('2 anos');
+  });
+
+  it('resume quantos lembrou; nada respondido = nada a dizer', () => {
+    expect(rememberedText({ answered: 7, remembered: 6 })).toBe('Lembrou 6 de 7');
+    expect(rememberedText({ answered: 0, remembered: 0 })).toBeNull();
   });
 });

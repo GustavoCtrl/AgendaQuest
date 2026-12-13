@@ -2,6 +2,7 @@ import { addDays, startOfDay } from '@/core/agenda/calendar';
 import { formatDayTitle, formatTime } from '@/core/agenda/format';
 import type { EpochMs } from '@/core/types/primitives';
 
+import type { ReviewTally } from './reviewLogRepository';
 import type { ReviewPlan } from './reviewPlanner';
 import type { Flashcard } from './types';
 
@@ -53,4 +54,26 @@ export function reviewPlanText(plan: ReviewPlan, now: EpochMs): string | null {
     case 'none':
       return null;
   }
+}
+
+/** "1 card", "5 cards": o que a revisão tem por responder (cartão da agenda). */
+export function cardCountText(count: number): string {
+  return count === 1 ? '1 card' : `${count} cards`;
+}
+
+const DAYS_PER_MONTH = 30;
+const DAYS_PER_YEAR = 365;
+
+/** Quando o card volta, no botão da nota: "1 d", "25 d", "2 meses", "1 ano". */
+export function intervalText(days: number): string {
+  if (days < 2 * DAYS_PER_MONTH) return `${days} d`;
+  if (days < DAYS_PER_YEAR) return `${Math.round(days / DAYS_PER_MONTH)} meses`;
+  const years = Math.round(days / DAYS_PER_YEAR);
+  return years === 1 ? '1 ano' : `${years} anos`;
+}
+
+/** "Lembrou 6 de 7" (cada card conta pela primeira resposta); null = nada respondido. */
+export function rememberedText(tally: ReviewTally): string | null {
+  if (tally.answered === 0) return null;
+  return `Lembrou ${tally.remembered} de ${tally.answered}`;
 }

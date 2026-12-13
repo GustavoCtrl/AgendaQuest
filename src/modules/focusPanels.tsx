@@ -6,6 +6,7 @@ import type { FocusPanelProps } from '@/core/modules/types';
 import { GeneralFocusPanel } from './general/GeneralFocusPanel';
 import { BodyCheckFocusPanel } from './health/BodyCheckFocusPanel';
 import { WorkoutFocusPanel } from './health/WorkoutFocusPanel';
+import { ReviewFocusPanel } from './study/ReviewFocusPanel';
 import { StudyFocusPanel } from './study/StudyFocusPanel';
 import { UpcomingToolsPanel } from './UpcomingToolsPanel';
 
@@ -18,13 +19,16 @@ function HealthFocusPanel(props: FocusPanelProps) {
   );
 }
 
-/** Estudo: o bloco de estudo tem painel; revisões e Prática Mista são da Fase 2. */
+/** Estudo: bloco de estudo e revisão de flashcards; a Prática Mista ainda não tem painel. */
 function StudyPanel(props: FocusPanelProps) {
-  return props.event.kind === 'study_block' ? (
-    <StudyFocusPanel {...props} />
-  ) : (
-    <UpcomingToolsPanel {...props} />
-  );
+  switch (props.event.kind) {
+    case 'study_block':
+      return <StudyFocusPanel {...props} />;
+    case 'review':
+      return <ReviewFocusPanel {...props} />;
+    default:
+      return <UpcomingToolsPanel {...props} />;
+  }
 }
 
 /** Ferramentas de cada módulo no Modo Foco (spec 2, Tela 2). A tipagem exige um painel por módulo. */
