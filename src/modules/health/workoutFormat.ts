@@ -20,7 +20,7 @@ export function formatWeight(weightKg: number): string {
 }
 
 /** Uma série: "30 kg × 10", "peso corporal × 12". */
-export function formatSet({ weightKg, reps }: SetValues): string {
+export function formatSet({ weightKg, reps }: Pick<SetValues, 'weightKg' | 'reps'>): string {
   return `${formatWeight(weightKg)} × ${reps}`;
 }
 

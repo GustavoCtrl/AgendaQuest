@@ -86,7 +86,7 @@ describe('formatação', () => {
     expect(formatWeight(32.5)).toBe('32,5 kg');
     expect(formatWeight(1.25)).toBe('1,25 kg');
     expect(formatWeight(0)).toBe('peso corporal');
-    expect(formatSet({ weightKg: 30, reps: 10, rir: null })).toBe('30 kg × 10');
+    expect(formatSet({ weightKg: 30, reps: 10 })).toBe('30 kg × 10');
   });
 
   it.each<[string, { weightKg: number; reps: number }[], string]>([

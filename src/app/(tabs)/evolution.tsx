@@ -17,7 +17,8 @@ const RECENT_GAINS = 10;
 
 /**
  * Tela 3 — Evolução, Personagem e Configurações (spec 2). Passo 11: nível, atributos e últimos
- * ganhos de XP. Gráficos e comparações entram nos próximos passos; o avatar, no Passo 14.
+ * ganhos de XP. Passo 12: cargas por exercício. Outras comparações entram nos próximos passos; o
+ * avatar, no Passo 14.
  */
 export default function EvolutionScreen() {
   const character = useCharacter({ recentGains: RECENT_GAINS });
@@ -57,6 +58,15 @@ export default function EvolutionScreen() {
         <Pressable
           accessibilityRole="button"
           style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+          onPress={() => router.push('/exercises')}
+        >
+          <Text style={styles.rowText}>Cargas por exercício</Text>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.row, styles.rowNext, pressed && styles.rowPressed]}
           onPress={() => router.push('/settings')}
         >
           <Text style={styles.rowText}>Configurações</Text>
@@ -185,6 +195,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md + 2,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+  },
+  // Linhas seguidas: o espaço do conteúdo já separa.
+  rowNext: {
+    marginTop: 0,
   },
   rowPressed: {
     opacity: 0.7,

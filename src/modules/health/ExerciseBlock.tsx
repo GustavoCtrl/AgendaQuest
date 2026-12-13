@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -6,7 +7,7 @@ import type { EventId } from '@/core/agenda/types';
 import { moduleDefinition } from '@/core/modules/registry';
 import type { EpochMs } from '@/core/types/primitives';
 
-import type { ProgressBadge } from './progress';
+import { BADGE_DESCRIPTION, BADGE_LABEL } from './overloadText';
 import { sessionProgress, suggestNextSet } from './progress';
 import type { SetValues } from './setValues';
 import { MAX_REPS, MAX_RIR, parseReps, parseRir, parseWeightKg } from './setValues';
@@ -31,16 +32,6 @@ interface ExerciseBlockProps {
 const NO_SETS: readonly WorkoutSet[] = [];
 const HEALTH = moduleDefinition('health').appearance;
 
-const BADGE_LABEL: Readonly<Record<ProgressBadge, string>> = {
-  load: '↑ Carga',
-  volume: '↑ Volume',
-};
-
-const BADGE_DESCRIPTION: Readonly<Record<ProgressBadge, string>> = {
-  load: 'Progresso: carga maior que no treino anterior',
-  volume: 'Progresso: volume maior que no treino anterior',
-};
-
 /**
  * Um exercício no Modo Foco: última sessão, séries de hoje, selo de progresso e a linha para
  * registrar a próxima (já preenchida com a sugestão).
@@ -60,9 +51,17 @@ export function ExerciseBlock({
   return (
     <View style={styles.block}>
       <View style={styles.header}>
-        <Text style={styles.name} accessibilityRole="header">
-          {name}
-        </Text>
+        {/* O nome abre o histórico de cargas do exercício (Passo 12). */}
+        <Pressable
+          accessibilityRole="link"
+          accessibilityHint="Abre o histórico de cargas"
+          onPress={() => router.push({ pathname: '/exercises/[id]', params: { id: exerciseId } })}
+          style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.name}>
+            {name} <Text style={styles.nameChevron}>›</Text>
+          </Text>
+        </Pressable>
         {badge !== null ? (
           <View style={styles.badge} accessible accessibilityLabel={BADGE_DESCRIPTION[badge]}>
             <Text style={styles.badgeText}>{BADGE_LABEL[badge]}</Text>
@@ -258,8 +257,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  name: {
+  nameButton: {
     flex: 1,
+  },
+  nameChevron: {
+    fontWeight: '400',
+    color: colors.textMuted,
+  },
+  name: {
     fontSize: 17,
     fontWeight: '700',
     color: colors.text,
