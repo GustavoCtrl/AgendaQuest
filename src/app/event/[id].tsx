@@ -1,10 +1,11 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback } from 'react';
-import { KeyboardAvoidingView, ScrollView, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet } from 'react-native';
 
 import { EventLoadStatus } from '@/components/agenda/EventLoadStatus';
 import { EventSummary } from '@/components/agenda/EventSummary';
+import { FocusScrollView } from '@/components/FocusScrollView';
 import { HeaderTextButton } from '@/components/HeaderTextButton';
 import { colors, spacing } from '@/components/theme';
 import { parseEventIdParam } from '@/core/agenda/eventDraft';
@@ -68,14 +69,10 @@ export default function EventFocusScreen() {
         behavior="padding"
         keyboardVerticalOffset={headerHeight}
       >
-        <ScrollView
-          style={styles.container}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
+        <FocusScrollView style={styles.container} contentContainerStyle={styles.content}>
           <EventSummary event={event} recurrenceText={recurrenceText} />
           <ModuleFocusPanel event={event} onEventChange={replace} />
-        </ScrollView>
+        </FocusScrollView>
       </KeyboardAvoidingView>
     </>
   );

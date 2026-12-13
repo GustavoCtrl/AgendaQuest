@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { useSeriesHooks } from '@/core/agenda/SeriesHooksProvider';
 import { useDeviceDependencies } from '@/core/database/useDeviceDependencies';
 
+import type { FlashcardService } from './flashcardService';
+import { createFlashcardService } from './flashcardService';
 import type { StudyBlockService } from './studyBlocks';
 import { createStudyBlockService } from './studyBlocks';
 import type { StudySubjectRepository } from './subjectRepository';
@@ -27,4 +29,10 @@ export function useStudyBlockService(): StudyBlockService {
   const deps = useDeviceDependencies();
   const seriesHooks = useSeriesHooks();
   return useMemo(() => createStudyBlockService(deps, seriesHooks), [deps, seriesHooks]);
+}
+
+/** Flashcards (criar, editar, excluir, listar) ligados ao banco do aparelho. */
+export function useFlashcardService(): FlashcardService {
+  const deps = useDeviceDependencies();
+  return useMemo(() => createFlashcardService(deps), [deps]);
 }

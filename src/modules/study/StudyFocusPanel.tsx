@@ -10,6 +10,8 @@ import { moduleDefinition } from '@/core/modules/registry';
 import type { FocusPanelProps } from '@/core/modules/types';
 import type { EpochMs } from '@/core/types/primitives';
 
+import { FlashcardSection } from './FlashcardSection';
+import { NO_CARDS_HINT, reviewPlanText } from './flashcardText';
 import type { StudyBlockDetails, StudyBlockState } from './studyBlocks';
 import { StudyCapture, StudyCaptureView } from './StudyCaptureFields';
 import type { StudyCaptureDraft } from './studyCapture';
@@ -56,6 +58,8 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
   const [notice, setNotice] = useState<string | null>(null);
   /** XP da última ação ("+35 XP..." ao concluir); null = nada a mostrar. */
   const [xp, setXp] = useState<XpChange | null>(null);
+  /** A revisão marcada ao concluir ("Revisão marcada para amanhã, 19:00."); null = nada. */
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
   /** Já tentou concluir: mostra os campos obrigatórios vazios. */
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,6 +117,7 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
     setBusy(true);
     setNotice(null);
     setXp(null);
+    setReviewNotice(null);
     try {
       const result = await action();
       if (result === null) {
@@ -169,7 +174,14 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
         await autosave.settle();
         return service.conclude(event.id, draft);
       },
-      () => setAttempted(false),
+      (result) => {
+        setAttempted(false);
+        setReviewNotice(
+          result.review.change === 'none'
+            ? NO_CARDS_HINT
+            : reviewPlanText(result.review, Date.now() as EpochMs),
+        );
+      },
     );
   }
 
@@ -230,6 +242,9 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
             autosave={autosave.status}
             disabled={busy}
           />
+          {details.target !== null ? (
+            <FlashcardSection topicId={details.target.topic.id} event={event} open />
+          ) : null}
           <XpFeedback change={xp} />
           <View style={styles.actions}>
             <ActionButton
@@ -251,6 +266,14 @@ export function StudyFocusPanel({ event, onEventChange }: FocusPanelProps) {
         <>
           {concluded ? <StudyCaptureView draft={draft} /> : null}
           <XpFeedback change={xp} />
+          {reviewNotice !== null ? (
+            <Text style={styles.reviewNotice} accessibilityLiveRegion="polite">
+              {reviewNotice}
+            </Text>
+          ) : null}
+          {details.target !== null ? (
+            <FlashcardSection topicId={details.target.topic.id} event={event} open={false} />
+          ) : null}
           <ActionButton
             label="Reabrir"
             disabled={busy}
@@ -417,6 +440,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     color: colors.textMuted,
+  },
+  reviewNotice: {
+    fontSize: 15,
+    textAlign: 'center',
+    color: colors.text,
   },
   actions: {
     flexDirection: 'row',
