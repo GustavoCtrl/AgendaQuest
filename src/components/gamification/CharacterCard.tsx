@@ -1,17 +1,16 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { BAKED_FULL_HEIGHT } from '@/core/gamification/avatarBake';
 import type { CharacterSnapshot } from '@/core/gamification/useCharacter';
 import { ATTRIBUTES } from '@/core/gamification/types';
 import { ATTRIBUTE_LABEL, ATTRIBUTE_MODULE } from '@/core/gamification/xpText';
 import { MODULES } from '@/core/modules/registry';
 
 import { colors, radius, spacing } from '../theme';
-import { CharacterAvatar } from './CharacterAvatar';
+import { AvatarImage } from './AvatarImage';
 import { ProgressBar } from './ProgressBar';
 
 const integer = new Intl.NumberFormat('pt-BR');
-/** Altura do personagem de corpo inteiro (a largura é a metade). */
-const AVATAR_HEIGHT = 200;
 
 /**
  * Personagem na tela Evolução (spec 5.1 e 5.2): avatar, nível, progresso até o próximo e os três
@@ -23,7 +22,7 @@ export function CharacterCard({ character }: { readonly character: CharacterSnap
   return (
     <View style={styles.card}>
       <View style={styles.hero}>
-        <CharacterAvatar config={avatar} xp={xp} size={AVATAR_HEIGHT} />
+        <AvatarImage config={avatar} xp={xp} size={BAKED_FULL_HEIGHT} />
         <View style={styles.heroText}>
           <Text style={styles.level} accessibilityRole="header">
             Nível {progress.level}

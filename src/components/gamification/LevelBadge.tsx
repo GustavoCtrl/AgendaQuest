@@ -4,7 +4,7 @@ import type { LevelProgress } from '@/core/gamification/level';
 import type { AttributeXp, AvatarConfig } from '@/core/gamification/types';
 
 import { colors, radius, spacing } from '../theme';
-import { CharacterAvatar } from './CharacterAvatar';
+import { AvatarImage } from './AvatarImage';
 import { ProgressBar } from './ProgressBar';
 
 /**
@@ -32,7 +32,7 @@ export function LevelBadge({
       style={({ pressed }) => [styles.badge, pressed && styles.pressed]}
     >
       <View style={styles.portrait}>
-        <CharacterAvatar config={avatar} xp={xp} size={PORTRAIT_SIZE} variant="portrait" />
+        <AvatarImage config={avatar} xp={xp} size={PORTRAIT_SIZE} variant="portrait" />
       </View>
       <Text style={styles.level}>Nv {level}</Text>
       <View style={styles.progress}>

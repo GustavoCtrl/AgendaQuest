@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
 
 import { DatabaseErrorScreen } from '@/components/DatabaseErrorScreen';
+import { AvatarBakeProvider } from '@/components/gamification/AvatarBakeProvider';
 import { AppLockProvider } from '@/components/security/AppLockProvider';
 import { SeriesHooksProvider } from '@/core/agenda/SeriesHooksProvider';
 import { DatabaseMaintenance } from '@/core/database/DatabaseMaintenance';
@@ -32,20 +33,23 @@ export default function RootLayout() {
           <AppLockProvider>
             {/* Os módulos entram nas séries de eventos (sessão de cada repetição de estudo...). */}
             <SeriesHooksProvider hooks={seriesModuleHooks}>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen
-                  name="event/new"
-                  options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
-                />
-                <Stack.Screen
-                  name="event/[id]"
-                  options={{ headerShown: true, title: 'Modo Foco' }}
-                />
-                <Stack.Screen
-                  name="event/[id]/edit"
-                  options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
-                />
-              </Stack>
+              {/* Avatar em PNG fora do Editor: assado aqui, atrás das telas. */}
+              <AvatarBakeProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen
+                    name="event/new"
+                    options={{ presentation: 'modal', headerShown: true, title: 'Novo evento' }}
+                  />
+                  <Stack.Screen
+                    name="event/[id]"
+                    options={{ headerShown: true, title: 'Modo Foco' }}
+                  />
+                  <Stack.Screen
+                    name="event/[id]/edit"
+                    options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
+                  />
+                </Stack>
+              </AvatarBakeProvider>
             </SeriesHooksProvider>
           </AppLockProvider>
         </XpRewardsProvider>

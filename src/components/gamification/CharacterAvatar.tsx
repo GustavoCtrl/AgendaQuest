@@ -1,3 +1,4 @@
+import type { Ref as ReactRef } from 'react';
 import { useId, useMemo } from 'react';
 import Svg, { G } from 'react-native-svg';
 
@@ -43,18 +44,20 @@ function headMatrix(face: FaceBox): string {
  * O personagem (spec 5.2, Passo 14): corpo inteiro em SVG, calculado por medidas a partir do
  * tipo de corpo, da silhueta, do biotipo e da Força. `portrait` mostra o mesmo desenho recortado
  * no rosto e nos ombros (barra da Agenda). `config` null = ainda não personalizado: desenha o
- * padrão. `size` é a altura.
+ * padrão. `size` é a altura. `svgRef` dá acesso ao <Svg> (assar o PNG: avatarBake.ts).
  */
 export function CharacterAvatar({
   config,
   xp = NO_XP,
   size,
   variant = 'full',
+  svgRef,
 }: {
   readonly config: AvatarConfig | null;
   readonly xp?: AttributeXp;
   readonly size: number;
   readonly variant?: 'full' | 'portrait';
+  readonly svgRef?: ReactRef<Svg>;
 }) {
   const avatar = config ?? DEFAULT_AVATAR;
   const params = useMemo(
@@ -72,6 +75,7 @@ export function CharacterAvatar({
 
   return (
     <Svg
+      ref={svgRef}
       width={portrait ? size : size / 2}
       height={size}
       viewBox={portrait ? `${x} ${y} ${box} ${box}` : `0 0 ${AVATAR_WIDTH} ${AVATAR_HEIGHT}`}
