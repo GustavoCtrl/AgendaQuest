@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BAKED_FULL_HEIGHT } from '@/core/gamification/avatarBake';
+import { levelTitle } from '@/core/gamification/level';
 import type { CharacterSnapshot } from '@/core/gamification/useCharacter';
 import { ATTRIBUTES } from '@/core/gamification/types';
 import { ATTRIBUTE_LABEL, ATTRIBUTE_MODULE } from '@/core/gamification/xpText';
@@ -33,6 +34,7 @@ export function CharacterCard({
           <Text style={styles.level} accessibilityRole="header">
             Nível {progress.level}
           </Text>
+          <Text style={styles.title}>{levelTitle(progress.level)}</Text>
           <Text style={styles.total}>{integer.format(progress.totalXp)} XP no total</Text>
           <Pressable
             accessibilityRole="button"
@@ -96,6 +98,11 @@ const styles = StyleSheet.create({
   level: {
     fontSize: 24,
     fontWeight: '700',
+    color: colors.text,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: '600',
     color: colors.text,
   },
   total: {

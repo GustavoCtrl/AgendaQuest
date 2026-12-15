@@ -103,7 +103,7 @@ export function AvatarEditor({
       if (baker !== null) {
         const job = avatarBakeJob({
           avatar: saved,
-          strengthXp: xp.strength,
+          xp,
           pixelRatio: PixelRatio.get(),
         });
         // Se o PNG falhar ou demorar, o app mostra o SVG ao vivo até ele ficar pronto.

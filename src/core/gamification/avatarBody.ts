@@ -263,6 +263,14 @@ export const SHOULDER_OVER_CHEST: Readonly<Record<Silhouette, number>> = {
 export const NEUTRAL_POSTURE = 0.5;
 
 /**
+ * Postura pela Disciplina (Passo 14c): da neutra (sem XP) à imponente no último patamar, aos
+ * poucos. A Disciplina nunca curva o personagem; curvado fica para os estados de abandono (14d).
+ */
+export function disciplinePosture(disciplineXp: number): number {
+  return NEUTRAL_POSTURE + (1 - NEUTRAL_POSTURE) * attributeProgress(disciplineXp);
+}
+
+/**
  * O corpo do tipo e da silhueta escolhidos com a Força por cima: quatro eixos independentes
  * (gordura, silhueta, biotipo e músculo) somados ao corpo normal. A gordura não limita o músculo
  * nem o contrário: Normal com Força alta fica definido; Sobrepeso com Força alta, forte e volumoso.

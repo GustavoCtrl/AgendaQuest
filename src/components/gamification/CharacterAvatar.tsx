@@ -3,7 +3,7 @@ import { useId, useMemo } from 'react';
 import Svg, { G } from 'react-native-svg';
 
 import { DEFAULT_AVATAR } from '@/core/gamification/avatarCatalog';
-import { bodyParams } from '@/core/gamification/avatarBody';
+import { attributeTier, bodyParams, disciplinePosture } from '@/core/gamification/avatarBody';
 import type { FaceBox } from '@/core/gamification/avatarGeometry';
 import {
   AVATAR_HEIGHT,
@@ -16,6 +16,15 @@ import {
 } from '@/core/gamification/avatarGeometry';
 import type { AttributeXp, AvatarConfig } from '@/core/gamification/types';
 
+import {
+  Belt,
+  CapeBack,
+  CapeCollar,
+  GroundRing,
+  IntellectAura,
+  IntellectHalo,
+  Medal,
+} from './AvatarAttributes';
 import { AvatarBodyArt } from './AvatarBodyArt';
 import { HairBack } from './AvatarHair';
 import { AvatarHead } from './AvatarHead';
@@ -27,8 +36,9 @@ import { round } from './avatarStyle';
  * faixa de sombra sólida do lado oposto à luz (que vem de cima à esquerda). Contornos finos no tom
  * mais escuro da própria peça.
  *
- * Camadas, de trás para a frente: o cabelo de trás, o corpo com as roupas (AvatarBodyArt) e a
- * cabeça (AvatarHead).
+ * Camadas, de trás para a frente: a aura do Intelecto, o anel de base e a capa da Disciplina, o
+ * halo e o cabelo de trás, o corpo com as roupas (AvatarBodyArt, com o cinto antes dos braços), a
+ * gola da capa e a medalha, e a cabeça (AvatarHead). Peças dos atributos: AvatarAttributes.
  */
 
 const NO_XP: AttributeXp = { strength: 0, intellect: 0, discipline: 0 };
@@ -61,9 +71,15 @@ export function CharacterAvatar({
 }) {
   const avatar = config ?? DEFAULT_AVATAR;
   const params = useMemo(
-    () => bodyParams(avatar.bodyType, avatar.silhouette, xp.strength, { frame: avatar.frame }),
-    [avatar.bodyType, avatar.silhouette, avatar.frame, xp.strength],
+    () =>
+      bodyParams(avatar.bodyType, avatar.silhouette, xp.strength, {
+        frame: avatar.frame,
+        posture: disciplinePosture(xp.discipline),
+      }),
+    [avatar.bodyType, avatar.silhouette, avatar.frame, xp.strength, xp.discipline],
   );
+  const intellect = attributeTier(xp.intellect);
+  const discipline = attributeTier(xp.discipline);
   const geometry = useMemo(() => bodyGeometry(params), [params]);
   // Ids de recorte únicos por desenho: vários avatares podem estar na mesma tela.
   const id = useId().replace(/[^A-Za-z0-9]/g, '');
@@ -82,8 +98,12 @@ export function CharacterAvatar({
       accessibilityRole="image"
       accessibilityLabel="Avatar do personagem"
     >
+      <IntellectAura tier={intellect} />
+      {discipline >= 4 ? <GroundRing params={params} geometry={geometry} /> : null}
+      {discipline >= 3 ? <CapeBack params={params} geometry={geometry} id={id} /> : null}
       {/* Cabelo de trás antes do corpo: o pescoço e os ombros ficam na frente dele. */}
       <G transform={head}>
+        <IntellectHalo tier={intellect} face={face} />
         <HairBack kind={avatar.parts.hair} face={face} hair={avatar.hairColor} />
       </G>
       <AvatarBodyArt
@@ -93,7 +113,10 @@ export function CharacterAvatar({
         chinY={face.cy + face.ry}
         id={id}
         ref_={ref}
+        beforeArms={discipline >= 1 ? <Belt geometry={geometry} ref_={ref} /> : null}
       />
+      {discipline >= 3 ? <CapeCollar params={params} geometry={geometry} /> : null}
+      {discipline >= 2 ? <Medal geometry={geometry} id={id} /> : null}
       <AvatarHead avatar={avatar} face={face} id={id} ref_={ref} transform={head} />
     </Svg>
   );

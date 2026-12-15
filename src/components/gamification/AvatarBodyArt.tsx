@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Circle, ClipPath, Defs, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 
 import type { BodyParams } from '@/core/gamification/avatarBody';
@@ -85,7 +86,7 @@ function rotateAbout(degrees: number, x: number, y: number): string {
  * Peça em 2 tons: toda na cor da sombra e, por cima, a mesma peça deslocada na direção da luz
  * (recortada pela peça) na cor base. Sobra uma faixa de sombra sólida do lado oposto à luz.
  */
-function TwoTone({
+export function TwoTone({
   clipId,
   d,
   lit,
@@ -128,6 +129,7 @@ export function AvatarBodyArt({
   chinY,
   id,
   ref_: ref,
+  beforeArms,
 }: {
   readonly avatar: AvatarConfig;
   readonly params: BodyParams;
@@ -135,6 +137,8 @@ export function AvatarBodyArt({
   readonly chinY: number;
   readonly id: string;
   readonly ref_: Ref;
+  /** Desenhado por cima das roupas e por baixo dos braços (ex.: o cinto da Disciplina). */
+  readonly beforeArms?: ReactNode;
 }) {
   const skin = avatar.skinTone;
   const topId = avatar.parts.top;
@@ -688,6 +692,8 @@ export function AvatarBodyArt({
           ))}
         </>
       ) : null}
+
+      {beforeArms}
 
       {/* 6. Braços e mãos na frente do tronco: de frente, o braço cobre o flanco (nos corpos cheios,
           a lateral da barriga) em vez de desviar dele. O contorno de dentro só aparece da axila

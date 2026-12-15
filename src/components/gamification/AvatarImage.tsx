@@ -26,8 +26,8 @@ export function AvatarImage({
 }) {
   const baker = useAvatarBaker();
   const job = useMemo(
-    () => avatarBakeJob({ avatar: config, strengthXp: xp.strength, pixelRatio: PixelRatio.get() }),
-    [config, xp.strength],
+    () => avatarBakeJob({ avatar: config, xp, pixelRatio: PixelRatio.get() }),
+    [config, xp],
   );
   const latest = baker?.latest ?? null;
   // Checagem síncrona do arquivo, refeita quando a chave muda ou quando um bake termina.

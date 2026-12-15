@@ -173,7 +173,6 @@ function BakeCanvas({
     };
   }, [job, inUse, onFinish]);
 
-  const xp = { strength: job.strengthXp, intellect: 0, discipline: 0 };
   return (
     <View
       style={styles.canvas}
@@ -181,10 +180,10 @@ function BakeCanvas({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      <CharacterAvatar config={job.avatar} xp={xp} size={BAKED_FULL_HEIGHT} svgRef={full} />
+      <CharacterAvatar config={job.avatar} xp={job.xp} size={BAKED_FULL_HEIGHT} svgRef={full} />
       <CharacterAvatar
         config={job.avatar}
-        xp={xp}
+        xp={job.xp}
         size={BAKED_PORTRAIT_SIZE}
         variant="portrait"
         svgRef={portrait}

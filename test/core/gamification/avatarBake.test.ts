@@ -1,16 +1,18 @@
 import { DEFAULT_AVATAR } from '@/core/gamification/avatarCatalog';
 import {
   AVATAR_ART_VERSION,
-  STRENGTH_STEPS,
+  ATTRIBUTE_STEPS,
   avatarBakeJob,
   staleBakeFolders,
-  strengthStep,
-  strengthXpAtStep,
+  attributeStep,
+  attributeXpAtStep,
 } from '@/core/gamification/avatarBake';
 import { ATTRIBUTE_TIER_XP, attributeProgress } from '@/core/gamification/avatarBody';
 import type { AvatarConfig } from '@/core/gamification/types';
 
-const input = { avatar: DEFAULT_AVATAR, strengthXp: 0, pixelRatio: 3 };
+const NO_XP = { strength: 0, intellect: 0, discipline: 0 };
+const input = { avatar: DEFAULT_AVATAR, xp: NO_XP, pixelRatio: 3 };
+const withXp = (xp: Partial<typeof NO_XP>) => ({ ...input, xp: { ...NO_XP, ...xp } });
 
 describe('avatar bake key', () => {
   it('is stable for the same avatar, whatever the key order of the JSON', () => {
@@ -33,17 +35,37 @@ describe('avatar bake key', () => {
       { ...input, avatar: { ...DEFAULT_AVATAR, facialHairColor: '#A0A0A0' as const } },
       { ...input, avatar: { ...DEFAULT_AVATAR, parts: { ...DEFAULT_AVATAR.parts, top: null } } },
       { ...input, pixelRatio: 2 },
-      { ...input, strengthXp: 500 },
+      withXp({ strength: 500 }),
+      withXp({ intellect: 500 }),
+      withXp({ discipline: 500 }),
     ];
     const keys = variants.map((variant) => avatarBakeJob(variant).key);
     expect(new Set([base, ...keys]).size).toBe(keys.length + 1);
   });
 
-  it('keeps the same image for small Força gains inside a step', () => {
-    expect(avatarBakeJob({ ...input, strengthXp: 10 }).key).toBe(avatarBakeJob(input).key);
-    expect(avatarBakeJob({ ...input, strengthXp: 600 }).key).toBe(
-      avatarBakeJob({ ...input, strengthXp: 610 }).key,
+  it('keeps the same image for small Força or Disciplina gains inside a step', () => {
+    expect(avatarBakeJob(withXp({ strength: 10 })).key).toBe(avatarBakeJob(input).key);
+    expect(avatarBakeJob(withXp({ strength: 600 })).key).toBe(
+      avatarBakeJob(withXp({ strength: 610 })).key,
     );
+    expect(avatarBakeJob(withXp({ discipline: 600 })).key).toBe(
+      avatarBakeJob(withXp({ discipline: 610 })).key,
+    );
+  });
+
+  it('changes the image for Intelecto only when the aura tier changes', () => {
+    expect(avatarBakeJob(withXp({ intellect: 499 })).key).toBe(avatarBakeJob(input).key);
+    expect(avatarBakeJob(withXp({ intellect: 1400 })).key).toBe(
+      avatarBakeJob(withXp({ intellect: 500 })).key,
+    );
+    expect(avatarBakeJob(withXp({ intellect: 1400 })).xp.intellect).toBe(500);
+  });
+
+  it('draws the start of each step, never more than earned', () => {
+    const { xp } = avatarBakeJob(withXp({ strength: 610, intellect: 3600, discipline: 6999 }));
+    expect(xp.strength).toBeLessThanOrEqual(610);
+    expect(xp.intellect).toBe(3500);
+    expect(xp.discipline).toBeLessThanOrEqual(6999);
   });
 
   it('draws the default avatar when it was never customized', () => {
@@ -53,21 +75,23 @@ describe('avatar bake key', () => {
   });
 });
 
-describe('Força steps of the baked image', () => {
+describe('Força and Disciplina steps of the baked image', () => {
   it('maps every step back to an XP inside that same step', () => {
-    for (let step = 0; step <= STRENGTH_STEPS; step += 1) {
-      const xp = strengthXpAtStep(step);
-      expect(strengthStep(xp)).toBe(step);
-      expect(attributeProgress(xp)).toBeCloseTo(step / STRENGTH_STEPS, 9);
+    for (let step = 0; step <= ATTRIBUTE_STEPS; step += 1) {
+      const xp = attributeXpAtStep(step);
+      expect(attributeStep(xp)).toBe(step);
+      expect(attributeProgress(xp)).toBeCloseTo(step / ATTRIBUTE_STEPS, 9);
     }
   });
 
   it('never shows more physique than earned (rounds down)', () => {
     for (const xp of [0, 1, 120, 499, 500, 1499, 3499, 6999, 7000, 20000]) {
-      expect(strengthXpAtStep(strengthStep(xp))).toBeLessThanOrEqual(xp);
+      expect(attributeXpAtStep(attributeStep(xp))).toBeLessThanOrEqual(xp);
     }
-    expect(strengthStep(7000)).toBe(STRENGTH_STEPS);
-    expect(strengthXpAtStep(STRENGTH_STEPS)).toBe(ATTRIBUTE_TIER_XP[ATTRIBUTE_TIER_XP.length - 1]);
+    expect(attributeStep(7000)).toBe(ATTRIBUTE_STEPS);
+    expect(attributeXpAtStep(ATTRIBUTE_STEPS)).toBe(
+      ATTRIBUTE_TIER_XP[ATTRIBUTE_TIER_XP.length - 1],
+    );
   });
 });
 

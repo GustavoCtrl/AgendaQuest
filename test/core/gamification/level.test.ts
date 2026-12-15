@@ -1,4 +1,4 @@
-import { levelProgress, xpToReachLevel } from '@/core/gamification/level';
+import { levelProgress, levelTitle, xpToReachLevel } from '@/core/gamification/level';
 
 it('cada nível pede 50 XP a mais que o anterior', () => {
   expect(xpToReachLevel(1)).toBe(0);
@@ -34,4 +34,20 @@ it('levelProgress: nível, XP dentro do nível e o que falta para o próximo', (
 it('levelProgress: valores estranhos viram nível 1', () => {
   expect(levelProgress(-5).level).toBe(1);
   expect(levelProgress(Number.NaN).level).toBe(1);
+});
+
+it('título RPG por faixa de nível: Novato, Aprendiz, Aventureiro, Veterano, Mestre', () => {
+  const titles = [1, 4, 5, 9, 10, 19, 20, 29, 30, 80].map(levelTitle);
+  expect(titles).toEqual([
+    'Novato',
+    'Novato',
+    'Aprendiz',
+    'Aprendiz',
+    'Aventureiro',
+    'Aventureiro',
+    'Veterano',
+    'Veterano',
+    'Mestre',
+    'Mestre',
+  ]);
 });

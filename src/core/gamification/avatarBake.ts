@@ -1,6 +1,6 @@
 import { DEFAULT_AVATAR } from './avatarCatalog';
-import { ATTRIBUTE_TIER_XP, attributeProgress } from './avatarBody';
-import type { AvatarConfig } from './types';
+import { ATTRIBUTE_TIER_XP, attributeProgress, attributeTier } from './avatarBody';
+import type { AttributeXp, AvatarConfig } from './types';
 
 /*
  * Cache do avatar em PNG ("assar", Passo 14b). O desenho em SVG é recalculado só no Editor e quando
@@ -13,14 +13,15 @@ import type { AvatarConfig } from './types';
  * Versão da ARTE do avatar. Aumente sempre que o desenho mudar (peças, cores, proporções): todos
  * os PNGs já assados ficam velhos e são refeitos na próxima vez que o avatar aparecer.
  */
-export const AVATAR_ART_VERSION = 1;
+export const AVATAR_ART_VERSION = 2;
 
 /**
- * A Força muda o corpo aos poucos (attributeProgress, 0–1). Para não assar de novo a cada ponto de
- * XP, a imagem usa o progresso arredondado PARA BAIXO em degraus de 1/20 (5%): o PNG nunca mostra
- * um físico que ainda não foi conquistado.
+ * A Força (físico) e a Disciplina (postura) mudam o desenho aos poucos (attributeProgress, 0–1).
+ * Para não assar de novo a cada ponto de XP, a imagem usa o progresso arredondado PARA BAIXO em
+ * degraus de 1/20 (5%): o PNG nunca mostra o que ainda não foi conquistado. O Intelecto só muda a
+ * imagem ao virar de patamar (a aura), então vale o patamar.
  */
-export const STRENGTH_STEPS = 20;
+export const ATTRIBUTE_STEPS = 20;
 
 /** Altura do corpo inteiro e lado do retrato, em dp, nos PNGs (multiplicados pela densidade). */
 export const BAKED_FULL_HEIGHT = 200;
@@ -29,16 +30,16 @@ export const BAKED_PORTRAIT_SIZE = 64;
 export const AVATAR_FULL_FILE = 'avatar_full.png';
 export const AVATAR_PORTRAIT_FILE = 'avatar_portrait.png';
 
-/** Degrau 0..STRENGTH_STEPS do físico para um XP de Força. */
-export function strengthStep(strengthXp: number): number {
-  return Math.floor(attributeProgress(strengthXp) * STRENGTH_STEPS + 1e-9);
+/** Degrau 0..ATTRIBUTE_STEPS do progresso de um atributo. */
+export function attributeStep(xp: number): number {
+  return Math.floor(attributeProgress(xp) * ATTRIBUTE_STEPS + 1e-9);
 }
 
-/** XP de Força do começo de um degrau: o inverso de attributeProgress, para desenhar o PNG. */
-export function strengthXpAtStep(step: number): number {
+/** XP do começo de um degrau: o inverso de attributeProgress, para desenhar o PNG. */
+export function attributeXpAtStep(step: number): number {
   const tiers = ATTRIBUTE_TIER_XP.length;
-  const clamped = Math.min(STRENGTH_STEPS, Math.max(0, Math.floor(step)));
-  const scaled = (clamped / STRENGTH_STEPS) * tiers;
+  const clamped = Math.min(ATTRIBUTE_STEPS, Math.max(0, Math.floor(step)));
+  const scaled = (clamped / ATTRIBUTE_STEPS) * tiers;
   const tier = Math.floor(scaled);
   if (tier >= tiers) return ATTRIBUTE_TIER_XP[tiers - 1] as number;
   const start = tier === 0 ? 0 : (ATTRIBUTE_TIER_XP[tier - 1] as number);
@@ -70,7 +71,7 @@ function fnv1a(text: string): string {
 /** O que define as duas imagens. `avatar` null = ainda não personalizado (desenha o padrão). */
 export interface AvatarBakeInput {
   readonly avatar: AvatarConfig | null;
-  readonly strengthXp: number;
+  readonly xp: AttributeXp;
   /** PixelRatio.get(): a mesma figura em outra densidade de tela é outro PNG. */
   readonly pixelRatio: number;
 }
@@ -80,17 +81,27 @@ export interface AvatarBakeJob {
   /** Nome da pasta dos PNGs: só letras, números e hífen. */
   readonly key: string;
   readonly avatar: AvatarConfig;
-  /** XP de Força do degrau (strengthXpAtStep), não o XP exato. */
-  readonly strengthXp: number;
+  /** O XP que o PNG desenha: o começo do degrau (Força, Disciplina) ou do patamar (Intelecto). */
+  readonly xp: AttributeXp;
 }
 
-export function avatarBakeJob({ avatar, strengthXp, pixelRatio }: AvatarBakeInput): AvatarBakeJob {
+/** XP do começo do patamar atual (0 antes do primeiro). */
+function tierStartXp(xp: number): number {
+  const tier = attributeTier(xp);
+  return tier === 0 ? 0 : (ATTRIBUTE_TIER_XP[tier - 1] as number);
+}
+
+export function avatarBakeJob({ avatar, xp, pixelRatio }: AvatarBakeInput): AvatarBakeJob {
   const resolved = avatar ?? DEFAULT_AVATAR;
-  const step = strengthStep(strengthXp);
+  const strength = attributeStep(xp.strength);
+  const intellect = attributeTier(xp.intellect);
+  const discipline = attributeStep(xp.discipline);
   const hash = fnv1a(
     stableStringify({
       avatar: resolved,
-      step,
+      strength,
+      intellect,
+      discipline,
       pixelRatio,
       full: BAKED_FULL_HEIGHT,
       portrait: BAKED_PORTRAIT_SIZE,
@@ -99,7 +110,11 @@ export function avatarBakeJob({ avatar, strengthXp, pixelRatio }: AvatarBakeInpu
   return {
     key: `v${AVATAR_ART_VERSION}-${hash}`,
     avatar: resolved,
-    strengthXp: strengthXpAtStep(step),
+    xp: {
+      strength: attributeXpAtStep(strength),
+      intellect: tierStartXp(xp.intellect),
+      discipline: attributeXpAtStep(discipline),
+    },
   };
 }
 

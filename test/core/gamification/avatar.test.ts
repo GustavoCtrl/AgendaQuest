@@ -14,8 +14,10 @@ import {
   attributeProgress,
   attributeTier,
   bodyParams,
+  disciplinePosture,
   MIN_WAIST_TO_HIP,
   MIN_WAIST_TO_SHOULDER,
+  NEUTRAL_POSTURE,
 } from '@/core/gamification/avatarBody';
 import { mix, shade } from '@/core/gamification/avatarColors';
 import type { Point } from '@/core/gamification/avatarGeometry';
@@ -282,6 +284,18 @@ describe('corpo por medidas', () => {
     expect(bodyParams('obese1', 'female', 0).bust).toBeGreaterThan(
       bodyParams('underweight', 'female', 0).bust,
     );
+  });
+});
+
+describe('postura pela Disciplina', () => {
+  it('vai da neutra (sem XP) à imponente (último patamar), sem nunca curvar', () => {
+    expect(disciplinePosture(0)).toBe(NEUTRAL_POSTURE);
+    expect(disciplinePosture(7000)).toBe(1);
+    const values = [0, 250, 500, 1500, 3500, 5000, 7000, 99_999].map(disciplinePosture);
+    values.slice(1).forEach((value, index) => {
+      expect(value).toBeGreaterThanOrEqual(values[index] as number);
+    });
+    expect(Math.min(...values)).toBeGreaterThanOrEqual(NEUTRAL_POSTURE);
   });
 });
 

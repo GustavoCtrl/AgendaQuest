@@ -164,6 +164,8 @@ interface Item {
   readonly look: AvatarConfig;
   readonly strength: number;
   readonly caption: string;
+  /** XP completo (Intelecto e Disciplina); sem ele, só a Força acima. */
+  readonly xp?: AttributeXp;
 }
 
 /**
@@ -265,11 +267,96 @@ const strengthPage: Page = {
   ),
 };
 
+/**
+ * Intelecto (aura) e Disciplina (postura e equipamento) nos patamares 0 → 7000 (Passo 14c), de roupa
+ * e sem roupa, e os dois juntos nos retratos.
+ */
+const ATTRIBUTE_TIERS = STAGES;
+const LONG_HAIR_FEMALE: AvatarConfig = {
+  ...DEFAULT_AVATAR,
+  silhouette: 'female',
+  parts: { ...DEFAULT_AVATAR.parts, hair: 'long', top: 'tee', bottom: 'skirt' },
+};
+const attributesPage: Page = {
+  id: 'attributes',
+  title: 'Intelecto (masc.) · Disciplina (masc. e fem. sem roupa) · 0 → 7000',
+  perRow: 5,
+  items: [
+    ...ATTRIBUTE_TIERS.map((intellect) => ({
+      look: DEFAULT_AVATAR,
+      strength: 0,
+      xp: { strength: 1500, intellect, discipline: 0 },
+      caption: `Int. ${intellect}`,
+    })),
+    ...ATTRIBUTE_TIERS.map((discipline) => ({
+      look: DEFAULT_AVATAR,
+      strength: 0,
+      xp: { strength: 1500, intellect: 0, discipline },
+      caption: `Disc. ${discipline}`,
+    })),
+    ...ATTRIBUTE_TIERS.map((discipline) => ({
+      look: {
+        ...DEFAULT_AVATAR,
+        silhouette: 'female' as const,
+        bodyType: 'overweight' as const,
+        parts: { ...DEFAULT_AVATAR.parts, ...UNDERWEAR_ONLY, hair: 'ponytail' },
+      },
+      strength: 0,
+      xp: { strength: 1500, intellect: 0, discipline },
+      caption: `Disc. ${discipline}`,
+    })),
+  ],
+};
+const attributePortraitsPage: Page = {
+  id: 'attributes-portraits',
+  title: 'Intelecto e Disciplina juntos · retratos (e 64/32 px)',
+  perRow: 5,
+  variant: 'portrait',
+  items: [DEFAULT_AVATAR, LONG_HAIR_FEMALE].flatMap((look) =>
+    ATTRIBUTE_TIERS.map((value) => ({
+      look,
+      strength: 0,
+      xp: { strength: 1500, intellect: value, discipline: value },
+      caption: `${value}`,
+    })),
+  ),
+  extra: 'small',
+};
+const attributesMaxPage: Page = {
+  id: 'attributes-max',
+  title: 'Tudo no máximo (7000) · roupas e corpos variados',
+  perRow: 3,
+  items: [
+    DEFAULT_AVATAR,
+    LONG_HAIR_FEMALE,
+    {
+      ...DEFAULT_AVATAR,
+      bodyType: 'obese2' as const,
+      parts: { ...DEFAULT_AVATAR.parts, top: 'hoodie' },
+    },
+    {
+      ...DEFAULT_AVATAR,
+      silhouette: 'female' as const,
+      parts: { ...DEFAULT_AVATAR.parts, hair: 'afro', top: 'jacket', bottom: 'joggers' },
+    },
+    { ...DEFAULT_AVATAR, frame: 'ectomorph' as const, bodyType: 'underweight' as const },
+    { ...DEFAULT_AVATAR, parts: { ...DEFAULT_AVATAR.parts, ...UNDERWEAR_ONLY, hair: 'longWavy' } },
+  ].map((look) => ({
+    look,
+    strength: 0,
+    xp: { strength: 7000, intellect: 7000, discipline: 7000 },
+    caption: labelOf(look.bodyType),
+  })),
+};
+
 /** Todas as páginas, na ordem de navegação. O id é o que vai no link (?page=). */
 export const GALLERY_PAGES: readonly Page[] = [
   ...BODY_TYPE_OPTIONS.map(bodyPage),
   framesPage,
   strengthPage,
+  attributesPage,
+  attributePortraitsPage,
+  attributesMaxPage,
   {
     id: 'clothed',
     title: 'De roupa (camiseta e calça) · Força 3500',
@@ -406,7 +493,7 @@ export function AvatarGallery({
             <View style={portrait ? [styles.portrait, { width: size, height: size }] : null}>
               <CharacterAvatar
                 config={item.look}
-                xp={xpOf(item.strength)}
+                xp={item.xp ?? xpOf(item.strength)}
                 size={size}
                 variant={page.variant}
               />
@@ -456,7 +543,7 @@ function SmallPortraits({ items }: { readonly items: readonly Item[] }): ReactNo
               <View key={index} style={[styles.portrait, { width: size, height: size }]}>
                 <CharacterAvatar
                   config={item.look}
-                  xp={xpOf(item.strength)}
+                  xp={item.xp ?? xpOf(item.strength)}
                   size={size}
                   variant="portrait"
                 />

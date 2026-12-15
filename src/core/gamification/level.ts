@@ -34,3 +34,17 @@ export function levelProgress(totalXp: number): LevelProgress {
     xpForNextLevel: xpToReachLevel(level + 1) - floor,
   };
 }
+
+/** Título RPG por nível (Passo 14c), do primeiro nível de cada faixa para cima. */
+const LEVEL_TITLES: readonly { readonly from: number; readonly title: string }[] = [
+  { from: 30, title: 'Mestre' },
+  { from: 20, title: 'Veterano' },
+  { from: 10, title: 'Aventureiro' },
+  { from: 5, title: 'Aprendiz' },
+  { from: 1, title: 'Novato' },
+];
+
+/** Novato 1–4, Aprendiz 5–9, Aventureiro 10–19, Veterano 20–29, Mestre 30+. Segue o nível. */
+export function levelTitle(level: number): string {
+  return LEVEL_TITLES.find(({ from }) => level >= from)?.title ?? 'Novato';
+}
