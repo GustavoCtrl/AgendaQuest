@@ -45,6 +45,10 @@ export default function RootLayout() {
                     options={{ headerShown: true, title: 'Modo Foco' }}
                   />
                   <Stack.Screen
+                    name="avatar/edit"
+                    options={{ presentation: 'modal', headerShown: true, title: 'Editar avatar' }}
+                  />
+                  <Stack.Screen
                     name="event/[id]/edit"
                     options={{ presentation: 'modal', headerShown: true, title: 'Editar evento' }}
                   />

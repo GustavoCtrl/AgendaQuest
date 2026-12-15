@@ -37,6 +37,10 @@ export function AvatarImage({
   );
   const [broken, setBroken] = useState<string | null>(null);
 
+  // Enquanto esta tela mostra a chave, nenhum bake (de outra tela) apaga a imagem dela.
+  const retain = baker?.retain;
+  useEffect(() => retain?.(job.key), [retain, job.key]);
+
   useEffect(() => {
     if (baker === null || uris !== null) return;
     // Falha ou pedido trocado por um mais novo: continua o SVG ao vivo, sem erro para o usuário.

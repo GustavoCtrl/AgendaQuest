@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BAKED_FULL_HEIGHT } from '@/core/gamification/avatarBake';
 import type { CharacterSnapshot } from '@/core/gamification/useCharacter';
@@ -14,10 +14,16 @@ const integer = new Intl.NumberFormat('pt-BR');
 
 /**
  * Personagem na tela Evolução (spec 5.1 e 5.2): avatar, nível, progresso até o próximo e os três
- * atributos.
+ * atributos. `onEditAvatar` abre o Editor do Avatar (Passo 14b).
  * A barra de cada atributo é a parte dele no XP total: mostra o equilíbrio entre corpo e mente.
  */
-export function CharacterCard({ character }: { readonly character: CharacterSnapshot }) {
+export function CharacterCard({
+  character,
+  onEditAvatar,
+}: {
+  readonly character: CharacterSnapshot;
+  readonly onEditAvatar: () => void;
+}) {
   const { progress, xp, avatar } = character;
   return (
     <View style={styles.card}>
@@ -28,6 +34,16 @@ export function CharacterCard({ character }: { readonly character: CharacterSnap
             Nível {progress.level}
           </Text>
           <Text style={styles.total}>{integer.format(progress.totalXp)} XP no total</Text>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={6}
+            onPress={onEditAvatar}
+            style={({ pressed }) => [styles.edit, pressed && styles.pressed]}
+          >
+            <Text style={styles.editText}>
+              {avatar === null ? 'Criar meu avatar' : 'Editar avatar'}
+            </Text>
+          </Pressable>
         </View>
       </View>
       <View style={styles.levelProgress}>
@@ -85,6 +101,24 @@ const styles = StyleSheet.create({
   total: {
     fontSize: 13,
     color: colors.textMuted,
+  },
+  edit: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  editText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  pressed: {
+    opacity: 0.6,
   },
   levelProgress: {
     gap: spacing.xs,

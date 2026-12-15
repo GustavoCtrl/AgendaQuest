@@ -102,3 +102,17 @@ export function avatarBakeJob({ avatar, strengthXp, pixelRatio }: AvatarBakeInpu
     strengthXp: strengthXpAtStep(step),
   };
 }
+
+/**
+ * Pastas de PNG que podem ser apagadas depois de assar `baked`: todas, menos a recém-assada e as
+ * que alguma tela ainda está mostrando (`inUse`). Uma tela com dados antigos (ex.: a Agenda em
+ * outra aba, antes de recarregar) não perde a imagem dela; sem essa reserva, os dois bakes se
+ * apagariam um ao outro sem parar.
+ */
+export function staleBakeFolders(
+  folders: readonly string[],
+  baked: string,
+  inUse: ReadonlySet<string>,
+): readonly string[] {
+  return folders.filter((name) => name !== baked && !inUse.has(name));
+}

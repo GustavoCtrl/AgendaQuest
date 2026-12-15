@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { AVATAR_FULL_FILE, AVATAR_PORTRAIT_FILE } from './avatarBake';
+import { AVATAR_FULL_FILE, AVATAR_PORTRAIT_FILE, staleBakeFolders } from './avatarBake';
 
 /*
  * PNGs assados do avatar (avatarBake.ts) no diretório privado do app: Paths.document/avatar/<chave>/.
@@ -31,11 +31,12 @@ export function bakedAvatarUris(key: string): BakedAvatarUris | null {
 /**
  * Grava as duas imagens (PNG em base64) numa pasta temporária e só então dá a ela o nome da chave:
  * se o app fechar no meio, nunca sobra uma pasta com a chave e um PNG pela metade. Depois apaga as
- * pastas das chaves antigas (o personagem é um só).
+ * pastas das chaves antigas que nenhuma tela está mostrando (`inUse`; staleBakeFolders).
  */
 export async function saveBakedAvatar(
   key: string,
   images: { readonly full: string; readonly portrait: string },
+  inUse: ReadonlySet<string>,
 ): Promise<BakedAvatarUris> {
   const base = root();
   base.create({ intermediates: true, idempotent: true });
@@ -47,8 +48,16 @@ export async function saveBakedAvatar(
   const target = new Directory(base, key);
   if (target.exists) target.delete();
   temp.rename(key);
-  for (const entry of base.list()) {
-    if (entry.name !== key) entry.delete();
+  const entries = base.list();
+  const stale = new Set(
+    staleBakeFolders(
+      entries.map((entry) => entry.name),
+      key,
+      inUse,
+    ),
+  );
+  for (const entry of entries) {
+    if (stale.has(entry.name)) entry.delete();
   }
   const uris = bakedAvatarUris(key);
   if (uris === null) throw new Error('Avatar images missing right after saving them');

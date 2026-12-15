@@ -46,7 +46,10 @@ export default function EvolutionScreen() {
           </View>
         ) : (
           <>
-            <CharacterCard character={character.state.character} />
+            <CharacterCard
+              character={character.state.character}
+              onEditAvatar={() => router.push('/avatar/edit')}
+            />
             <Text style={styles.sectionTitle}>Últimos ganhos</Text>
             <RecentGains
               gains={character.state.character.recent}

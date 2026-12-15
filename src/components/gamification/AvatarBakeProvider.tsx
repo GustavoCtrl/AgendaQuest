@@ -21,6 +21,11 @@ export interface AvatarBaker {
    * chave que falhou não é tentada de novo nesta sessão (fica o SVG ao vivo).
    */
   bake(job: AvatarBakeJob): Promise<BakedAvatarUris>;
+  /**
+   * Marca a chave como em uso por uma tela enquanto ela a mostra: um bake nunca apaga a pasta de
+   * uma chave em uso. Devolve a função que libera a reserva.
+   */
+  retain(key: string): () => void;
 }
 
 const AvatarBakerContext = createContext<AvatarBaker | null>(null);
@@ -48,6 +53,18 @@ export function AvatarBakeProvider({ children }: { readonly children: ReactNode 
   const pending = useRef<AvatarBakeJob | null>(null);
   const running = useRef<string | null>(null);
   const failed = useRef(new Set<string>());
+  /** Chave → quantas telas a mostram agora. */
+  const retained = useRef(new Map<string, number>());
+
+  const retain = useCallback((key: string) => {
+    retained.current.set(key, (retained.current.get(key) ?? 0) + 1);
+    return () => {
+      const count = (retained.current.get(key) ?? 1) - 1;
+      if (count > 0) retained.current.set(key, count);
+      else retained.current.delete(key);
+    };
+  }, []);
+  const inUse = useCallback(() => new Set(retained.current.keys()), []);
 
   const startNext = useCallback(() => {
     const next = pending.current;
@@ -93,12 +110,14 @@ export function AvatarBakeProvider({ children }: { readonly children: ReactNode 
     [startNext],
   );
 
-  const value = useMemo(() => ({ latest, bake }), [latest, bake]);
+  const value = useMemo(() => ({ latest, bake, retain }), [latest, bake, retain]);
 
   return (
     <AvatarBakerContext value={value}>
       <View style={styles.root}>
-        {current !== null && <BakeCanvas key={current.key} job={current} onFinish={finish} />}
+        {current !== null && (
+          <BakeCanvas key={current.key} job={current} inUse={inUse} onFinish={finish} />
+        )}
         {children}
       </View>
     </AvatarBakerContext>
@@ -122,9 +141,11 @@ function capture(svg: Svg | null): Promise<string> {
 /** Os dois desenhos do bake, atrás do app, invisíveis para o usuário e para o leitor de tela. */
 function BakeCanvas({
   job,
+  inUse,
   onFinish,
 }: {
   readonly job: AvatarBakeJob;
+  readonly inUse: () => ReadonlySet<string>;
   readonly onFinish: (key: string, result: { uris: BakedAvatarUris } | { error: unknown }) => void;
 }) {
   const full = useRef<Svg>(null);
@@ -137,7 +158,7 @@ function BakeCanvas({
         full: await capture(full.current),
         portrait: await capture(portrait.current),
       };
-      return saveBakedAvatar(job.key, images);
+      return saveBakedAvatar(job.key, images, inUse());
     };
     run().then(
       (uris) => {
@@ -150,7 +171,7 @@ function BakeCanvas({
     return () => {
       cancelled = true;
     };
-  }, [job, onFinish]);
+  }, [job, inUse, onFinish]);
 
   const xp = { strength: job.strengthXp, intellect: 0, discipline: 0 };
   return (

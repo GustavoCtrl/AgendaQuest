@@ -3,6 +3,7 @@ import {
   AVATAR_ART_VERSION,
   STRENGTH_STEPS,
   avatarBakeJob,
+  staleBakeFolders,
   strengthStep,
   strengthXpAtStep,
 } from '@/core/gamification/avatarBake';
@@ -67,5 +68,21 @@ describe('Força steps of the baked image', () => {
     }
     expect(strengthStep(7000)).toBe(STRENGTH_STEPS);
     expect(strengthXpAtStep(STRENGTH_STEPS)).toBe(ATTRIBUTE_TIER_XP[ATTRIBUTE_TIER_XP.length - 1]);
+  });
+});
+
+describe('cleanup of old baked folders', () => {
+  it('keeps the new key and every key a screen is still showing', () => {
+    const folders = ['v1-old', 'v1-agenda', 'v1-new', 'tmp-v1-crashed'];
+    expect(staleBakeFolders(folders, 'v1-new', new Set(['v1-agenda']))).toEqual([
+      'v1-old',
+      'tmp-v1-crashed',
+    ]);
+  });
+
+  it('never deletes a folder in use, so two screens with different looks cannot ping-pong', () => {
+    const inUse = new Set(['v1-a', 'v1-b']);
+    expect(staleBakeFolders(['v1-a', 'v1-b'], 'v1-a', inUse)).toEqual([]);
+    expect(staleBakeFolders(['v1-a', 'v1-b'], 'v1-b', inUse)).toEqual([]);
   });
 });
