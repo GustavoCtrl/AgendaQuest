@@ -1,7 +1,7 @@
 import type { RepositoryDependencies } from '../database/repository';
 import { DataIntegrityError, ValidationError } from '../errors';
 import type { AppSettingKey, AppSettings, MaintenanceReport } from './types';
-import { DEFAULT_APP_SETTINGS } from './types';
+import { DEFAULT_APP_SETTINGS, MAX_HEIGHT_CM, MIN_HEIGHT_CM } from './types';
 
 /**
  * Validador de cada chave. Record sobre AppSettingKey: adicionar uma configuração em types.ts
@@ -19,6 +19,9 @@ const VALIDATORS: { readonly [K in AppSettingKey]: (value: unknown) => value is 
     value === null || isMaintenanceReport(value),
   'xp.backfilledAt': (value): value is number | null =>
     value === null || (Number.isSafeInteger(value) && (value as number) >= 0),
+  'profile.heightCm': (value): value is number | null =>
+    value === null ||
+    (typeof value === 'number' && value >= MIN_HEIGHT_CM && value <= MAX_HEIGHT_CM),
 };
 
 function isMaintenanceReport(value: unknown): value is MaintenanceReport {

@@ -69,6 +69,11 @@ export interface AvatarConfigV1 {
   readonly bottomColor: HexColor;
   /** Id da peça por camada (avatarCatalog.ts); null = camada vazia (ex.: sem óculos). */
   readonly parts: Readonly<Record<AvatarLayer, string | null>>;
+  /**
+   * "Refletir minhas medidas" (Passo 14c): o tipo de corpo vem do peso, da altura e da cintura mais
+   * recentes (avatarMeasurements.ts); `bodyType` fica como reserva enquanto faltar medida.
+   */
+  readonly reflectMeasurements: boolean;
 }
 export type AvatarConfig = AvatarConfigV1;
 

@@ -120,7 +120,7 @@ export default function AgendaScreen() {
             {character.state.status === 'ready' ? (
               <LevelBadge
                 progress={character.state.character.progress}
-                avatar={character.state.character.avatar}
+                avatar={character.state.character.look}
                 xp={character.state.character.xp}
                 onPress={() => router.navigate('/evolution')}
               />

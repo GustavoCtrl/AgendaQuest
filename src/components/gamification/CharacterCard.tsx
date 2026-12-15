@@ -25,11 +25,11 @@ export function CharacterCard({
   readonly character: CharacterSnapshot;
   readonly onEditAvatar: () => void;
 }) {
-  const { progress, xp, avatar } = character;
+  const { progress, xp, avatar, look } = character;
   return (
     <View style={styles.card}>
       <View style={styles.hero}>
-        <AvatarImage config={avatar} xp={xp} size={BAKED_FULL_HEIGHT} />
+        <AvatarImage config={look} xp={xp} size={BAKED_FULL_HEIGHT} />
         <View style={styles.heroText}>
           <Text style={styles.level} accessibilityRole="header">
             Nível {progress.level}

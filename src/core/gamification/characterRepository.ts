@@ -2,6 +2,7 @@ import type { SqlExecutor } from '../database/driver';
 import type { RepositoryDependencies } from '../database/repository';
 import { DataIntegrityError } from '../errors';
 import { parseAvatarConfig, serializeAvatarConfig } from './avatarCatalog';
+import type { BodyReading } from './avatarMeasurements';
 import type { AvatarConfig, CharacterStats } from './types';
 
 interface CharacterRow {
@@ -24,6 +25,29 @@ export async function readCharacterStats(db: SqlExecutor): Promise<CharacterStat
     avatar: parseAvatarConfig(row.avatar_config),
     updatedAt: row.updated_at,
   };
+}
+
+/**
+ * Peso e cintura mais recentes, para o "Refletir minhas medidas" do avatar (Passo 14c). Mesma
+ * data das telas de Medidas: o início do evento de acompanhamento (ou a data da medida avulsa).
+ * Os nomes das medidas são os de BODY_METRICS (módulo de Saúde).
+ */
+export async function readBodyReading(db: SqlExecutor): Promise<BodyReading> {
+  const rows = await db.getAll<{ metric: string; value: number }>(
+    `SELECT metric, value FROM (
+       SELECT m.metric, m.value,
+         row_number() OVER (
+           PARTITION BY m.metric
+           ORDER BY COALESCE(e.start_at, m.measured_at) DESC, m.measured_at DESC
+         ) AS position
+       FROM body_measurements m LEFT JOIN events e ON e.id = m.event_id
+       WHERE m.deleted_at IS NULL AND (m.event_id IS NULL OR e.deleted_at IS NULL)
+         AND m.metric IN ('weight_kg', 'waist_cm')
+     )
+     WHERE position = 1`,
+  );
+  const latest = (metric: string) => rows.find((row) => row.metric === metric)?.value ?? null;
+  return { weightKg: latest('weight_kg'), waistCm: latest('waist_cm') };
 }
 
 export interface CharacterRepository {

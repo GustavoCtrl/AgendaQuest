@@ -1,6 +1,20 @@
 import { router, Stack, usePreventRemove } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useMemo, useRef, useState } from 'react';
-import { Alert, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { HostInstance } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  PixelRatio,
+  Pressable,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { FocusScrollView, useRevealAboveKeyboard } from '@/components/FocusScrollView';
 
 import type { SegmentedOption } from '@/components/SegmentedControl';
 import { SegmentedControl } from '@/components/SegmentedControl';
@@ -24,12 +38,21 @@ import {
   sameAvatar,
   withPart,
 } from '@/core/gamification/avatarEditor';
+import type { BodyReading } from '@/core/gamification/avatarMeasurements';
+import {
+  measuredBodyText,
+  measuredBodyType,
+  parseHeightCm,
+  resolveAvatarBody,
+} from '@/core/gamification/avatarMeasurements';
 import { createCharacterRepository } from '@/core/gamification/characterRepository';
+import { createSettingsRepository } from '@/core/settings/settingsRepository';
+import { MAX_HEIGHT_CM, MIN_HEIGHT_CM } from '@/core/settings/types';
 import type { AttributeXp, AvatarConfig, AvatarLayer } from '@/core/gamification/types';
 import type { HexColor } from '@/core/types/primitives';
 
 import { HeaderTextButton } from '../HeaderTextButton';
-import { colors, spacing } from '../theme';
+import { colors, radius, spacing } from '../theme';
 import { useAvatarBaker } from './AvatarBakeProvider';
 import { CharacterAvatar } from './CharacterAvatar';
 
@@ -39,6 +62,8 @@ const PREVIEW_HEIGHT = 200;
 const PREVIEW_WIDTH = 110;
 /** Quanto o Salvar espera o PNG ficar pronto antes de fechar (depois ele termina sozinho). */
 const BAKE_WAIT_MS = 4000;
+
+const heightFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 
 type PreviewFrame = 'full' | 'portrait';
 type PreviewStrength = 'today' | 'peak';
@@ -56,26 +81,43 @@ const STRENGTH_CHOICES: readonly SegmentedOption<PreviewStrength>[] = [
  * Editor do Avatar (Passo 14b): prévia ao vivo em SVG e as escolhas por aba. Nada é gravado até
  * "Salvar", que grava a configuração e assa os PNGs (avatarBake.ts) usados no resto do app. A
  * prévia "Força máxima" só mostra o físico no último patamar; a Força real vem do XP.
+ * "Refletir minhas medidas" (Passo 14c) tira o tipo de corpo do peso, da altura e da cintura; a
+ * altura é pedida aqui e gravada nas configurações junto com o Salvar.
  */
 export function AvatarEditor({
   initial,
   xp,
+  reading,
+  heightCm,
 }: {
   readonly initial: AvatarConfig | null;
   readonly xp: AttributeXp;
+  readonly reading: BodyReading;
+  readonly heightCm: number | null;
 }) {
   const deps = useDeviceDependencies();
+  const headerHeight = useHeaderHeight();
   const baker = useAvatarBaker();
   const start = initial ?? DEFAULT_AVATAR;
   const [draft, setDraft] = useState(start);
   const [tab, setTab] = useState<AvatarEditorTab>('body');
   const [frame, setFrame] = useState<PreviewFrame>('full');
   const [strength, setStrength] = useState<PreviewStrength>('today');
+  const [heightText, setHeightText] = useState(
+    heightCm === null ? '' : heightFormat.format(heightCm),
+  );
+  const height = parseHeightCm(heightText, MIN_HEIGHT_CM, MAX_HEIGHT_CM);
+  const heightInvalid = heightText.trim() !== '' && height === null;
+  // Com a Força real: a prévia "Força máxima" não muda o tipo de corpo.
+  const measured = measuredBodyType({ reading, heightCm: height, strengthXp: xp.strength });
+  const look = resolveAvatarBody(draft, measured);
+  // Campo vazio apaga a altura gravada (height null); texto inválido não conta.
+  const heightChanged = draft.reflectMeasurements && !heightInvalid && height !== heightCm;
   const [saving, setSaving] = useState(false);
   /** Trava imediata contra toque duplo (o estado só muda no próximo render). */
   const savingRef = useRef(false);
   // Avatar nunca personalizado: salvar mesmo sem mexer grava o padrão (deixa de ser "não criado").
-  const dirty = initial === null || !sameAvatar(draft, start);
+  const dirty = initial === null || !sameAvatar(draft, start) || heightChanged;
 
   // Sair (voltar, fechar o modal) com alteração por salvar pede confirmação.
   const [leaving, setLeaving] = useState(false);
@@ -96,13 +138,21 @@ export function AvatarEditor({
 
   async function save() {
     if (savingRef.current) return;
+    if (draft.reflectMeasurements && heightInvalid) {
+      Alert.alert(
+        'Altura inválida',
+        `Informe a altura em centímetros, entre ${MIN_HEIGHT_CM} e ${MAX_HEIGHT_CM}.`,
+      );
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
+      if (heightChanged) await createSettingsRepository(deps).set('profile.heightCm', height);
       const saved = await createCharacterRepository(deps).saveAvatar(draft);
       if (baker !== null) {
         const job = avatarBakeJob({
-          avatar: saved,
+          avatar: resolveAvatarBody(saved, measured),
           xp,
           pixelRatio: PixelRatio.get(),
         });
@@ -138,11 +188,16 @@ export function AvatarEditor({
           ),
         }}
       />
-      <View style={styles.container}>
+      {/* A altura é digitada aqui: o teclado não pode cobrir o campo. */}
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
+      >
         <View style={styles.preview}>
           <View style={styles.previewArt}>
             <CharacterAvatar
-              config={draft}
+              config={look}
               xp={previewXp}
               size={frame === 'portrait' ? PREVIEW_WIDTH : PREVIEW_HEIGHT}
               variant={frame}
@@ -188,7 +243,7 @@ export function AvatarEditor({
           })}
         </View>
 
-        <ScrollView contentContainerStyle={styles.content}>
+        <FocusScrollView style={styles.flex} contentContainerStyle={styles.content}>
           {tab === 'body' && (
             <>
               <Choices
@@ -203,12 +258,36 @@ export function AvatarEditor({
                 value={draft.frame}
                 onChange={(value) => set('frame', value)}
               />
-              <Choices
-                title="Tipo de corpo"
-                options={BODY_TYPE_OPTIONS}
-                value={draft.bodyType}
-                onChange={(value) => set('bodyType', value)}
-              />
+              <View style={styles.section}>
+                <View style={styles.switchRow}>
+                  <Text style={styles.switchLabel}>Refletir minhas medidas</Text>
+                  <Switch
+                    accessibilityLabel="Refletir minhas medidas"
+                    value={draft.reflectMeasurements}
+                    onValueChange={(value) => set('reflectMeasurements', value)}
+                  />
+                </View>
+                {draft.reflectMeasurements ? (
+                  <HeightField
+                    value={heightText}
+                    onChange={setHeightText}
+                    invalid={heightInvalid}
+                    explanation={measuredBodyText(measured)}
+                  />
+                ) : (
+                  <Text style={styles.hint}>
+                    O tipo de corpo acompanha o peso, a altura e a cintura registrados em Medidas.
+                  </Text>
+                )}
+              </View>
+              {draft.reflectMeasurements && measured.status === 'ok' ? null : (
+                <Choices
+                  title="Tipo de corpo"
+                  options={BODY_TYPE_OPTIONS}
+                  value={draft.bodyType}
+                  onChange={(value) => set('bodyType', value)}
+                />
+              )}
               <Swatches
                 title="Tom de pele"
                 colors={SKIN_TONES}
@@ -280,9 +359,50 @@ export function AvatarEditor({
           >
             <Text style={styles.resetText}>Restaurar padrão</Text>
           </Pressable>
-        </ScrollView>
-      </View>
+        </FocusScrollView>
+      </KeyboardAvoidingView>
     </>
+  );
+}
+
+/** Altura (cm) e a explicação do tipo de corpo; ao focar, sobem inteiras acima do teclado. */
+function HeightField({
+  value,
+  onChange,
+  invalid,
+  explanation,
+}: {
+  readonly value: string;
+  readonly onChange: (text: string) => void;
+  readonly invalid: boolean;
+  readonly explanation: string;
+}) {
+  const reveal = useRevealAboveKeyboard();
+  const box = useRef<HostInstance>(null);
+  return (
+    <View ref={box} style={styles.heightField} collapsable={false}>
+      <View style={styles.heightRow}>
+        <Text style={styles.heightLabel}>Altura</Text>
+        <TextInput
+          accessibilityLabel="Altura em centímetros"
+          value={value}
+          onChangeText={onChange}
+          onFocus={() => reveal(box.current)}
+          keyboardType="decimal-pad"
+          placeholder="175"
+          placeholderTextColor={colors.textMuted}
+          maxLength={6}
+          style={[styles.heightInput, invalid && styles.inputError]}
+        />
+        <Text style={styles.heightLabel}>cm</Text>
+      </View>
+      {invalid ? (
+        <Text style={styles.error}>
+          Use centímetros, entre {MIN_HEIGHT_CM} e {MAX_HEIGHT_CM}.
+        </Text>
+      ) : null}
+      <Text style={styles.hint}>{explanation}</Text>
+    </View>
   );
 }
 
@@ -393,6 +513,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  flex: {
+    flex: 1,
+  },
   preview: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -490,6 +613,50 @@ const styles = StyleSheet.create({
     borderRadius: SWATCH / 2,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  switchLabel: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  /** O respiro embaixo entra na conta da rolagem: a explicação não encosta no teclado. */
+  heightField: {
+    gap: spacing.sm,
+    paddingBottom: spacing.md,
+  },
+  heightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  heightLabel: {
+    fontSize: 15,
+    color: colors.text,
+  },
+  heightInput: {
+    width: 88,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    fontSize: 16,
+    color: colors.text,
+  },
+  inputError: {
+    borderColor: colors.danger,
+  },
+  error: {
+    fontSize: 13,
+    color: colors.danger,
   },
   reset: {
     alignSelf: 'center',

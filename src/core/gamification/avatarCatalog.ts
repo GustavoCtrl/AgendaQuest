@@ -194,6 +194,7 @@ export const DEFAULT_AVATAR: AvatarConfig = {
     top: 'tee',
     bottom: 'jeans',
   },
+  reflectMeasurements: false,
 };
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -257,6 +258,7 @@ export function parseAvatarConfig(json: string | null): AvatarConfig | null {
     topColor: isHexColor(value.topColor) ? value.topColor : DEFAULT_AVATAR.topColor,
     bottomColor: isHexColor(value.bottomColor) ? value.bottomColor : DEFAULT_AVATAR.bottomColor,
     parts: Object.fromEntries(entries) as AvatarConfig['parts'],
+    reflectMeasurements: value.reflectMeasurements === true,
   };
 }
 

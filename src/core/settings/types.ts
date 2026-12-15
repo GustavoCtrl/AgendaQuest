@@ -26,6 +26,11 @@ export interface AppSettings {
    * (uma única vez). null = ainda não.
    */
   readonly 'xp.backfilledAt': EpochMs | null;
+  /**
+   * Altura em cm (100–250), para o IMC do "Refletir minhas medidas" do avatar (Passo 14c). Pedida
+   * no Editor do Avatar. null = não informada.
+   */
+  readonly 'profile.heightCm': number | null;
 }
 
 /** Resultado de uma manutenção silenciosa do banco (core/database/maintenance). */
@@ -42,6 +47,10 @@ export interface MaintenanceReport {
 
 export type AppSettingKey = keyof AppSettings;
 
+/** Faixa aceita para a altura (cm). */
+export const MIN_HEIGHT_CM = 100;
+export const MAX_HEIGHT_CM = 250;
+
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   'onboarding.completed': false,
   'agenda.weekStartsOn': 0,
@@ -50,4 +59,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   'security.appLock': false,
   'maintenance.lastRun': null,
   'xp.backfilledAt': null,
+  'profile.heightCm': null,
 };

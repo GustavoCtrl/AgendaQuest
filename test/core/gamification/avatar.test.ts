@@ -57,6 +57,7 @@ const CUSTOM: AvatarConfig = {
     top: null,
     bottom: 'skirt',
   },
+  reflectMeasurements: true,
 };
 
 describe('configuração do avatar', () => {
