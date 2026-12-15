@@ -1,9 +1,13 @@
+import type { TimeWindow } from '../agenda/types';
 import type { SqlExecutor } from '../database/driver';
 import type { RepositoryDependencies } from '../database/repository';
 import { DataIntegrityError } from '../errors';
+import type { EpochMs } from '../types/primitives';
 import { parseAvatarConfig, serializeAvatarConfig } from './avatarCatalog';
 import type { BodyReading } from './avatarMeasurements';
-import type { AvatarConfig, CharacterStats } from './types';
+import type { CharacterCondition } from './characterCondition';
+import { characterCondition, rhythmFocus, rhythmWindow } from './characterCondition';
+import type { Attribute, AttributeXp, AvatarConfig, CharacterStats } from './types';
 
 interface CharacterRow {
   readonly strength_xp: number;
@@ -48,6 +52,58 @@ export async function readBodyReading(db: SqlExecutor): Promise<BodyReading> {
   );
   const latest = (metric: string) => rows.find((row) => row.metric === metric)?.value ?? null;
   return { weightKg: latest('weight_kg'), waistCm: latest('waist_cm') };
+}
+
+/**
+ * Quando houve algo concluído em [start, end), mais a última conclusão antes de `start` (para saber
+ * há quantos dias o personagem está parado, por mais antigo que seja). Pular não conta, e reabrir
+ * ou excluir o evento tira a conclusão dele daqui.
+ */
+export async function readCompletions(
+  db: SqlExecutor,
+  { start, end }: TimeWindow,
+): Promise<readonly EpochMs[]> {
+  const rows = await db.getAll<{ completed_at: number }>(
+    `SELECT completed_at FROM events
+     WHERE deleted_at IS NULL AND status = 'completed' AND completed_at >= ? AND completed_at < ?
+     UNION ALL
+     SELECT completed_at FROM (
+       SELECT completed_at FROM events
+       WHERE deleted_at IS NULL AND status = 'completed' AND completed_at < ?
+       ORDER BY completed_at DESC LIMIT 1
+     )`,
+    [start, end, start],
+  );
+  return rows.map((row) => row.completed_at);
+}
+
+/** XP de cada atributo ganho em [start, end). */
+export async function readXpEarned(
+  db: SqlExecutor,
+  { start, end }: TimeWindow,
+): Promise<AttributeXp> {
+  const rows = await db.getAll<{ attribute: string; total: number }>(
+    `SELECT attribute, sum(amount) AS total FROM xp_ledger
+     WHERE earned_at >= ? AND earned_at < ? GROUP BY attribute`,
+    [start, end],
+  );
+  const of = (attribute: Attribute) => rows.find((row) => row.attribute === attribute)?.total ?? 0;
+  return { strength: of('strength'), intellect: of('intellect'), discipline: of('discipline') };
+}
+
+/**
+ * O estado do personagem agora (characterCondition.ts). O XP da semana só é lido quando há ritmo:
+ * é ele que diz o foco.
+ */
+export async function readCharacterCondition(
+  db: SqlExecutor,
+  now: EpochMs,
+): Promise<CharacterCondition> {
+  const window = rhythmWindow(now);
+  const completions = await readCompletions(db, window);
+  const condition = characterCondition({ completions, now });
+  if (condition.id !== 'rhythm') return condition;
+  return { ...condition, focus: rhythmFocus(await readXpEarned(db, window)) };
 }
 
 export interface CharacterRepository {

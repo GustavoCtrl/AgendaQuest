@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BAKED_FULL_HEIGHT } from '@/core/gamification/avatarBake';
+import { conditionText } from '@/core/gamification/characterCondition';
 import { levelTitle } from '@/core/gamification/level';
 import type { CharacterSnapshot } from '@/core/gamification/useCharacter';
 import { ATTRIBUTES } from '@/core/gamification/types';
@@ -14,8 +15,8 @@ import { ProgressBar } from './ProgressBar';
 const integer = new Intl.NumberFormat('pt-BR');
 
 /**
- * Personagem na tela Evolução (spec 5.1 e 5.2): avatar, nível, progresso até o próximo e os três
- * atributos. `onEditAvatar` abre o Editor do Avatar (Passo 14b).
+ * Personagem na tela Evolução (spec 5.1 e 5.2): avatar, nível, estado (Passo 14d), progresso até o
+ * próximo e os três atributos. `onEditAvatar` abre o Editor do Avatar (Passo 14b).
  * A barra de cada atributo é a parte dele no XP total: mostra o equilíbrio entre corpo e mente.
  */
 export function CharacterCard({
@@ -26,6 +27,7 @@ export function CharacterCard({
   readonly onEditAvatar: () => void;
 }) {
   const { progress, xp, avatar, look } = character;
+  const condition = conditionText(character.condition);
   return (
     <View style={styles.card}>
       <View style={styles.hero}>
@@ -35,6 +37,10 @@ export function CharacterCard({
             Nível {progress.level}
           </Text>
           <Text style={styles.title}>{levelTitle(progress.level)}</Text>
+          <Text style={styles.condition}>
+            <Text style={styles.conditionLabel}>{condition.label}</Text>
+            {condition.detail === null ? null : ` · ${condition.detail}`}
+          </Text>
           <Text style={styles.total}>{integer.format(progress.totalXp)} XP no total</Text>
           <Pressable
             accessibilityRole="button"
@@ -102,6 +108,15 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 16,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  condition: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textMuted,
+  },
+  conditionLabel: {
     fontWeight: '600',
     color: colors.text,
   },

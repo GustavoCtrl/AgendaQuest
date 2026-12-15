@@ -24,6 +24,9 @@ const FULL_READ_BY_DESIGN = new Set([
   'Cargas: exercícios com variação (3 meses)',
   'Estudo: lista de disciplinas',
   'Medidas: histórico (5 por medida)',
+  'Personagem: peso e cintura recentes',
+  // Não lê tudo: anda no índice de data, do mais novo para trás, e para no LIMIT.
+  'Personagem: últimos ganhos',
 ]);
 
 interface Recorded {
@@ -200,6 +203,37 @@ describe('consultas das telas sobre 2 anos de dados', () => {
     const rows = await handle.db.getAll(history.sql, history.params);
     expect(rows.length).toBeLessThanOrEqual(5 * 7);
     expect(summary.measurements).toBeGreaterThan(5 * 7);
+  });
+
+  it('estado do personagem: só a última semana, pelos índices de conclusão e de XP', async () => {
+    const entries = reads('Personagem: estado (7 dias)');
+    expect(entries).toHaveLength(2); // os dados têm ritmo: lê também o XP da semana
+    const plans = await Promise.all(
+      entries.map(async (entry) =>
+        (
+          await handle.db.getAll<{ detail: string }>(
+            `EXPLAIN QUERY PLAN ${entry.sql}`,
+            entry.params,
+          )
+        ).map((row) => row.detail),
+      ),
+    );
+    const searches = plans.map((plan) => plan.filter((detail) => detail.startsWith('SEARCH ')));
+    expect(searches).toEqual([
+      [
+        'SEARCH events USING INDEX idx_events_completed (completed_at>? AND completed_at<?)',
+        'SEARCH events USING INDEX idx_events_completed (completed_at<?)',
+      ],
+      ['SEARCH xp_ledger USING INDEX idx_xp_ledger_earned (earned_at>? AND earned_at<?)'],
+    ]);
+
+    const [completions] = entries;
+    if (completions === undefined) throw new Error('as conclusões não foram lidas');
+    const rows = await handle.db.getAll(completions.sql, completions.params);
+    expect(rows.length).toBeGreaterThan(7);
+    expect(rows.length).toBeLessThan(7 * 10);
+    const ledger = await handle.db.getFirst<{ n: number }>('SELECT count(*) AS n FROM xp_ledger');
+    expect(ledger?.n).toBeGreaterThan(4000);
   });
 
   it('histórico de cargas: guiado pelos treinos, uma página por vez', async () => {

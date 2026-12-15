@@ -8,6 +8,8 @@ import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
 import { createUuidV7Generator } from '@/core/ids/uuidv7';
 import type { Clock } from '@/core/time/clock';
+import type { Attribute, XpSourceType } from '@/core/gamification/types';
+import { XP_AMOUNTS } from '@/core/gamification/xpRules';
 import type { EpochMs } from '@/core/types/primitives';
 import { createBodyMeasurementRepository } from '@/modules/health/bodyMeasurementRepository';
 import { createWorkoutExerciseRepository } from '@/modules/health/exerciseRepository';
@@ -34,7 +36,7 @@ import type {
  * Volume (decisão do Passo 10): ~6 eventos por dia, treino e estudo 4x por semana, medidas todo
  * mês, mais 8 semanas de repetições futuras (como o app mantém). Passo 13: 2 flashcards por bloco
  * de estudo concluído e as revisões deles (um evento por tópico nos dias com card vencendo), com
- * o algoritmo de verdade, e a revisão pendente de cada tópico. As repetições são criadas pelo
+ * o algoritmo de verdade, e a revisão pendente de cada tópico. Passo 14d: o XP de cada conclusão. As repetições são criadas pelo
  * serviço de séries de verdade; os eventos avulsos, pelo repositório; o resultado dos eventos
  * passados (concluído/pulado, séries de treino, sessões de estudo) é gravado direto em SQL.
  * Determinístico: a mesma semente e o mesmo `now` geram os mesmos dados.
@@ -399,6 +401,7 @@ export async function generateSyntheticData(
   });
 
   await addFlashcardReviews(deps, random, now);
+  await grantSyntheticXp(db);
 
   const count = async (sql: string) =>
     (await db.getFirst<{ n: number }>(`SELECT count(*) AS n FROM ${sql}`))?.n ?? 0;
@@ -594,5 +597,25 @@ async function addFlashcardReviews(
       });
       await sessions.createForReview(event.id, topicId, startAt);
     }
+  });
+}
+
+/**
+ * O livro-razão de XP dos eventos concluídos, num comando por tipo (um por evento levaria minutos no
+ * aparelho): Disciplina em todos, Força nos treinos, Intelecto nos blocos de estudo. Só os valores
+ * básicos, sem recordes nem textos: aqui importa o volume, não o total exato.
+ */
+async function grantSyntheticXp(db: SqlDatabase): Promise<void> {
+  await db.transaction(async (tx) => {
+    const grant = (attribute: Attribute, sourceType: XpSourceType, amount: number, kind?: string) =>
+      tx.run(
+        `INSERT INTO xp_ledger (id, attribute, amount, source_type, source_id, earned_at)
+         SELECT e.id || '-' || ?1, ?1, ?2, ?3, e.id, e.completed_at FROM events e
+         WHERE e.status = 'completed' AND (?4 IS NULL OR e.kind = ?4)`,
+        [attribute, amount, sourceType, kind ?? null],
+      );
+    await grant('discipline', 'event_completed', XP_AMOUNTS.eventOnTime);
+    await grant('strength', 'workout_completed', XP_AMOUNTS.workoutCompleted, 'workout');
+    await grant('intellect', 'study_completed', XP_AMOUNTS.studyCompleted, 'study_block');
   });
 }

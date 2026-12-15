@@ -4,6 +4,8 @@ import { createEventSeriesService } from '@/core/agenda/eventSeries';
 import type { EventId } from '@/core/agenda/types';
 import type { SqlDatabase } from '@/core/database/driver';
 import type { RepositoryDependencies } from '@/core/database/repository';
+import { readBodyReading, readCharacterCondition } from '@/core/gamification/characterRepository';
+import { createXpLedgerRepository } from '@/core/gamification/xpLedgerRepository';
 import { createBodyMeasurementRepository } from '@/modules/health/bodyMeasurementRepository';
 import { createExerciseHistoryRepository } from '@/modules/health/exerciseHistoryRepository';
 import { createWorkoutExerciseRepository } from '@/modules/health/exerciseRepository';
@@ -70,6 +72,7 @@ export async function prepareHotQueries(
   const history = createExerciseHistoryRepository(deps);
   const flashcards = createFlashcardRepository(deps);
   const reviewLogs = createReviewLogRepository(deps);
+  const ledger = createXpLedgerRepository(deps);
 
   const workoutRow = await latestPast(deps, 'workout');
   const bodyRow = await latestPast(deps, 'body_check');
@@ -184,6 +187,10 @@ export async function prepareHotQueries(
       name: 'Revisões: cards por revisão (agenda da semana)',
       run: () => flashcards.dueCounts(weekReviews),
     },
+    // Lidas a cada vez que a Agenda ou a Evolução aparece.
+    { name: 'Personagem: estado (7 dias)', run: () => readCharacterCondition(deps.db, now) },
+    { name: 'Personagem: peso e cintura recentes', run: () => readBodyReading(deps.db) },
+    { name: 'Personagem: últimos ganhos', run: () => ledger.recent(40) },
   ];
 }
 
