@@ -6,23 +6,30 @@ import { ATTRIBUTE_LABEL, ATTRIBUTE_MODULE } from '@/core/gamification/xpText';
 import { MODULES } from '@/core/modules/registry';
 
 import { colors, radius, spacing } from '../theme';
+import { CharacterAvatar } from './CharacterAvatar';
 import { ProgressBar } from './ProgressBar';
 
 const integer = new Intl.NumberFormat('pt-BR');
+/** Altura do personagem de corpo inteiro (a largura é a metade). */
+const AVATAR_HEIGHT = 200;
 
 /**
- * Personagem na tela Evolução (spec 5.1): nível, progresso até o próximo e os três atributos.
+ * Personagem na tela Evolução (spec 5.1 e 5.2): avatar, nível, progresso até o próximo e os três
+ * atributos.
  * A barra de cada atributo é a parte dele no XP total: mostra o equilíbrio entre corpo e mente.
  */
 export function CharacterCard({ character }: { readonly character: CharacterSnapshot }) {
-  const { progress, xp } = character;
+  const { progress, xp, avatar } = character;
   return (
     <View style={styles.card}>
-      <View style={styles.levelRow}>
-        <Text style={styles.level} accessibilityRole="header">
-          Nível {progress.level}
-        </Text>
-        <Text style={styles.total}>{integer.format(progress.totalXp)} XP no total</Text>
+      <View style={styles.hero}>
+        <CharacterAvatar config={avatar} xp={xp} size={AVATAR_HEIGHT} />
+        <View style={styles.heroText}>
+          <Text style={styles.level} accessibilityRole="header">
+            Nível {progress.level}
+          </Text>
+          <Text style={styles.total}>{integer.format(progress.totalXp)} XP no total</Text>
+        </View>
       </View>
       <View style={styles.levelProgress}>
         <ProgressBar value={progress.xpIntoLevel / progress.xpForNextLevel} />
@@ -62,11 +69,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
-  levelRow: {
+  hero: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
+    alignItems: 'center',
+    gap: spacing.lg,
+  },
+  heroText: {
+    flex: 1,
+    gap: spacing.xs,
   },
   level: {
     fontSize: 24,

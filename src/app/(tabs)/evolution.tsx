@@ -17,8 +17,8 @@ const RECENT_GAINS = 10;
 
 /**
  * Tela 3 — Evolução, Personagem e Configurações (spec 2). Passo 11: nível, atributos e últimos
- * ganhos de XP. Passo 12: cargas por exercício. Outras comparações entram nos próximos passos; o
- * avatar, no Passo 14.
+ * ganhos de XP. Passo 12: cargas por exercício. Passo 14: o avatar. Outras comparações entram nos
+ * próximos passos.
  */
 export default function EvolutionScreen() {
   const character = useCharacter({ recentGains: RECENT_GAINS });

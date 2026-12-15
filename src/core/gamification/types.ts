@@ -16,20 +16,58 @@ export const AVATAR_LAYERS = [
   'eyes',
   'glasses',
   'accessory',
-  'outfit',
+  'top',
+  'bottom',
 ] as const;
 export type AvatarLayer = (typeof AVATAR_LAYERS)[number];
 
 /**
- * Avatar em camadas SVG, salvo como JSON em character_stats.avatar_config.
+ * Tipo de corpo (Passo 14), pelas 6 faixas de IMC: representa a composição corporal (volume de
+ * gordura). A Força (músculos e definição) evolui à parte, em cima de qualquer tipo.
+ */
+export const BODY_TYPES = [
+  'underweight',
+  'normal',
+  'overweight',
+  'obese1',
+  'obese2',
+  'obese3',
+] as const;
+export type BodyType = (typeof BODY_TYPES)[number];
+
+/** Silhueta: masculina ou feminina; segue a mesma evolução. */
+export const SILHOUETTES = ['male', 'female'] as const;
+export type Silhouette = (typeof SILHOUETTES)[number];
+
+/**
+ * Biotipo (estrutura óssea): ectomorfo mais estreito, mesomorfo intermediário, endomorfo mais
+ * largo. Um ajuste sutil de proporção, independente da gordura (tipo de corpo) e da Força.
+ */
+export const FRAMES = ['ectomorph', 'mesomorph', 'endomorph'] as const;
+export type Frame = (typeof FRAMES)[number];
+
+/**
+ * Avatar de corpo inteiro (SVG), salvo como JSON em character_stats.avatar_config. Peças e cores:
+ * avatarCatalog.ts; o corpo é calculado por medidas (avatarBody.ts).
  * `version` permite converter o JSON ao carregar quando o catálogo de peças evoluir,
  * sem migration de banco.
  */
 export interface AvatarConfigV1 {
   readonly version: 1;
+  readonly bodyType: BodyType;
+  readonly silhouette: Silhouette;
+  readonly frame: Frame;
   readonly skinTone: HexColor;
   readonly hairColor: HexColor;
-  /** Id da peça SVG por camada (catálogo na Fase 2); null = camada vazia (ex.: sem óculos). */
+  /**
+   * Cor da barba (paleta HAIR_COLORS): sempre escolhida à parte, independente do cabelo (barba
+   * ruiva ou grisalha com cabelo de outra cor).
+   */
+  readonly facialHairColor: HexColor;
+  /** Cores da roupa de cima e da de baixo (paleta CLOTHING_COLORS). */
+  readonly topColor: HexColor;
+  readonly bottomColor: HexColor;
+  /** Id da peça por camada (avatarCatalog.ts); null = camada vazia (ex.: sem óculos). */
   readonly parts: Readonly<Record<AvatarLayer, string | null>>;
 }
 export type AvatarConfig = AvatarConfigV1;

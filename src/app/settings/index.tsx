@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
@@ -75,6 +75,7 @@ export default function SettingsScreen() {
         {__DEV__ ? <DiagnosticsSection /> : null}
         {__DEV__ ? <MaintenanceSection /> : null}
         {__DEV__ ? <PerfTestSection /> : null}
+        {__DEV__ ? <AvatarGallerySection /> : null}
       </ScrollView>
     </>
   );
@@ -206,6 +207,27 @@ function maintenanceText(report: MaintenanceReport): string {
     `liberou ${report.freedPages} páginas (restam ${report.freePagesLeft})`,
     `banco com ${size} MB`,
   ].join(' · ');
+}
+
+/** Atalho para a galeria do avatar (desenvolvimento, Passo 14). */
+function AvatarGallerySection() {
+  return (
+    <>
+      <Text style={styles.sectionTitle}>Avatar (desenvolvimento)</Text>
+      <View style={styles.card}>
+        <Text style={styles.detail}>
+          Todos os tipos de corpo, biotipos, silhuetas, estágios de Força e peças lado a lado.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.secondaryButton}
+          onPress={() => router.push('/settings/avatar-gallery')}
+        >
+          <Text style={styles.secondaryButtonText}>Abrir galeria</Text>
+        </Pressable>
+      </View>
+    </>
+  );
 }
 
 /** Só em desenvolvimento: última manutenção silenciosa e um botão para rodar na hora. */
