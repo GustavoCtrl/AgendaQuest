@@ -46,7 +46,7 @@ export interface BodyParams {
   readonly bust: number;
   /** 0–1: linhas de definição (peitoral, abdômen, bíceps). */
   readonly definition: number;
-  /** 0–1: postura (0 curvada, 1 imponente). Até o Passo 14c, neutra. */
+  /** 0–1: postura (0 curvada, 1 imponente): da Disciplina ou do estado (avatarExpression.ts). */
   readonly posture: number;
 }
 
@@ -264,7 +264,8 @@ export const NEUTRAL_POSTURE = 0.5;
 
 /**
  * Postura pela Disciplina (Passo 14c): da neutra (sem XP) à imponente no último patamar, aos
- * poucos. A Disciplina nunca curva o personagem; curvado fica para os estados de abandono (14d).
+ * poucos. A Disciplina nunca curva o personagem: curvado só fica quem está parado há dias
+ * (avatarExpression.characterPosture).
  */
 export function disciplinePosture(disciplineXp: number): number {
   return NEUTRAL_POSTURE + (1 - NEUTRAL_POSTURE) * attributeProgress(disciplineXp);

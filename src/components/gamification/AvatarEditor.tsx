@@ -45,6 +45,7 @@ import {
   parseHeightCm,
   resolveAvatarBody,
 } from '@/core/gamification/avatarMeasurements';
+import type { CharacterConditionId } from '@/core/gamification/characterCondition';
 import { createCharacterRepository } from '@/core/gamification/characterRepository';
 import { createSettingsRepository } from '@/core/settings/settingsRepository';
 import { MAX_HEIGHT_CM, MIN_HEIGHT_CM } from '@/core/settings/types';
@@ -89,11 +90,14 @@ export function AvatarEditor({
   xp,
   reading,
   heightCm,
+  condition,
 }: {
   readonly initial: AvatarConfig | null;
   readonly xp: AttributeXp;
   readonly reading: BodyReading;
   readonly heightCm: number | null;
+  /** Só para assar o PNG ao salvar: a prévia fica sempre na expressão neutra (Tranquilo). */
+  readonly condition: CharacterConditionId;
 }) {
   const deps = useDeviceDependencies();
   const headerHeight = useHeaderHeight();
@@ -154,6 +158,7 @@ export function AvatarEditor({
         const job = avatarBakeJob({
           avatar: resolveAvatarBody(saved, measured),
           xp,
+          condition,
           pixelRatio: PixelRatio.get(),
         });
         // Se o PNG falhar ou demorar, o app mostra o SVG ao vivo até ele ficar pronto.

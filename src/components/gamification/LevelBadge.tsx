@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import type { CharacterConditionId } from '@/core/gamification/characterCondition';
 import type { LevelProgress } from '@/core/gamification/level';
 import type { AttributeXp, AvatarConfig } from '@/core/gamification/types';
 
@@ -8,18 +9,20 @@ import { AvatarImage } from './AvatarImage';
 import { ProgressBar } from './ProgressBar';
 
 /**
- * Barra compacta da Agenda (spec 2, Tela 1): avatar, nível e progresso até o próximo. Tocar abre a
- * tela Evolução.
+ * Barra compacta da Agenda (spec 2, Tela 1): avatar (com a expressão do estado), nível e progresso
+ * até o próximo. Tocar abre a tela Evolução.
  */
 export function LevelBadge({
   progress,
   avatar,
   xp,
+  condition,
   onPress,
 }: {
   readonly progress: LevelProgress;
   readonly avatar: AvatarConfig | null;
   readonly xp: AttributeXp;
+  readonly condition: CharacterConditionId;
   readonly onPress: () => void;
 }) {
   const { level, xpIntoLevel, xpForNextLevel } = progress;
@@ -32,7 +35,13 @@ export function LevelBadge({
       style={({ pressed }) => [styles.badge, pressed && styles.pressed]}
     >
       <View style={styles.portrait}>
-        <AvatarImage config={avatar} xp={xp} size={PORTRAIT_SIZE} variant="portrait" />
+        <AvatarImage
+          config={avatar}
+          xp={xp}
+          condition={condition}
+          size={PORTRAIT_SIZE}
+          variant="portrait"
+        />
       </View>
       <Text style={styles.level}>Nv {level}</Text>
       <View style={styles.progress}>

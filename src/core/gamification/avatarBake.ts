@@ -1,5 +1,6 @@
 import { DEFAULT_AVATAR } from './avatarCatalog';
 import { ATTRIBUTE_TIER_XP, attributeProgress, attributeTier } from './avatarBody';
+import type { CharacterConditionId } from './characterCondition';
 import type { AttributeXp, AvatarConfig } from './types';
 
 /*
@@ -13,7 +14,7 @@ import type { AttributeXp, AvatarConfig } from './types';
  * Versão da ARTE do avatar. Aumente sempre que o desenho mudar (peças, cores, proporções): todos
  * os PNGs já assados ficam velhos e são refeitos na próxima vez que o avatar aparecer.
  */
-export const AVATAR_ART_VERSION = 2;
+export const AVATAR_ART_VERSION = 3;
 
 /**
  * A Força (físico) e a Disciplina (postura) mudam o desenho aos poucos (attributeProgress, 0–1).
@@ -72,6 +73,8 @@ function fnv1a(text: string): string {
 export interface AvatarBakeInput {
   readonly avatar: AvatarConfig | null;
   readonly xp: AttributeXp;
+  /** Estado do personagem: expressão, postura e desgaste (Passo 14d). */
+  readonly condition: CharacterConditionId;
   /** PixelRatio.get(): a mesma figura em outra densidade de tela é outro PNG. */
   readonly pixelRatio: number;
 }
@@ -83,6 +86,7 @@ export interface AvatarBakeJob {
   readonly avatar: AvatarConfig;
   /** O XP que o PNG desenha: o começo do degrau (Força, Disciplina) ou do patamar (Intelecto). */
   readonly xp: AttributeXp;
+  readonly condition: CharacterConditionId;
 }
 
 /** XP do começo do patamar atual (0 antes do primeiro). */
@@ -91,7 +95,12 @@ function tierStartXp(xp: number): number {
   return tier === 0 ? 0 : (ATTRIBUTE_TIER_XP[tier - 1] as number);
 }
 
-export function avatarBakeJob({ avatar, xp, pixelRatio }: AvatarBakeInput): AvatarBakeJob {
+export function avatarBakeJob({
+  avatar,
+  xp,
+  condition,
+  pixelRatio,
+}: AvatarBakeInput): AvatarBakeJob {
   const resolved = avatar ?? DEFAULT_AVATAR;
   const strength = attributeStep(xp.strength);
   const intellect = attributeTier(xp.intellect);
@@ -102,6 +111,7 @@ export function avatarBakeJob({ avatar, xp, pixelRatio }: AvatarBakeInput): Avat
       strength,
       intellect,
       discipline,
+      condition,
       pixelRatio,
       full: BAKED_FULL_HEIGHT,
       portrait: BAKED_PORTRAIT_SIZE,
@@ -110,6 +120,7 @@ export function avatarBakeJob({ avatar, xp, pixelRatio }: AvatarBakeInput): Avat
   return {
     key: `v${AVATAR_ART_VERSION}-${hash}`,
     avatar: resolved,
+    condition,
     xp: {
       strength: attributeXpAtStep(strength),
       intellect: tierStartXp(xp.intellect),

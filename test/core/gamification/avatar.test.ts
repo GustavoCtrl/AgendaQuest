@@ -388,6 +388,26 @@ describe('geometria do corpo', () => {
     expect(slumped.headDrop).toBeGreaterThan(proud.headDrop);
   });
 
+  it('curvado: as pontas dos ombros escorrem com os braços e o pescoço encurta', () => {
+    const base = bodyParams('normal', 'male', 0);
+    const neutral = bodyGeometry({ ...base, posture: 0.5 });
+    const slumped = bodyGeometry({ ...base, posture: 0 });
+    const proud = bodyGeometry({ ...base, posture: 1 });
+    expect(neutral.shoulderDroop).toBe(0);
+    expect(proud.shoulderDroop).toBe(0);
+    expect(slumped.shoulderDroop).toBeGreaterThan(2);
+    // O braço inteiro (manga, axila, cotovelo, punho) desce junto com a ponta do ombro.
+    const drop = slumped.shoulderY - neutral.shoulderY + slumped.shoulderDroop;
+    for (const key of ['shortSleeveY', 'armpitY', 'elbowY', 'wristY'] as const) {
+      expect(slumped[key] - neutral[key]).toBeCloseTo(drop, 9);
+    }
+    // A cabeça afunda mais que os ombros, mas o queixo não passa da gola.
+    const neckGap = (geometry: typeof neutral) =>
+      geometry.shoulderY - 6 - (faceBox('oval', geometry.headDrop).cy + 22);
+    expect(neckGap(slumped)).toBeLessThan(neckGap(neutral));
+    expect(neckGap(slumped)).toBeGreaterThan(0);
+  });
+
   it('contorno suave fechado, sem números inválidos', () => {
     const path = smoothClosedPath(bodyGeometry(variants[0] as BodyParams).torso);
     expect(path).toMatch(/^M[\d.]+ [\d.]+( C[\d. -]+)+ Z$/);

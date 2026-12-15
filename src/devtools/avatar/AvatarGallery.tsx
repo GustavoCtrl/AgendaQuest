@@ -13,6 +13,12 @@ import {
   HAIR_COLORS,
   SKIN_TONES,
 } from '@/core/gamification/avatarCatalog';
+import type {
+  CharacterCondition,
+  CharacterConditionId,
+} from '@/core/gamification/characterCondition';
+import { conditionText } from '@/core/gamification/characterCondition';
+import { simulateCondition, useSimulatedCondition } from '@/core/gamification/simulatedCondition';
 import type { HexColor } from '@/core/types/primitives';
 import type { AttributeXp, AvatarConfig, BodyType, Silhouette } from '@/core/gamification/types';
 
@@ -166,6 +172,8 @@ interface Item {
   readonly caption: string;
   /** XP completo (Intelecto e Disciplina); sem ele, só a Força acima. */
   readonly xp?: AttributeXp;
+  /** Estado do personagem; sem ele, Tranquilo. */
+  readonly condition?: CharacterConditionId;
 }
 
 /**
@@ -179,8 +187,8 @@ interface Page {
   readonly perRow: number;
   readonly variant?: 'full' | 'portrait';
   readonly items: readonly Item[];
-  /** Conteúdo extra embaixo das figuras: as paletas ou os retratos pequenos (64 e 32 px). */
-  readonly extra?: 'palettes' | 'small';
+  /** Conteúdo extra: as paletas ou os retratos pequenos (embaixo), ou o simulador (em cima). */
+  readonly extra?: 'palettes' | 'small' | 'simulator';
 }
 
 const bodyPage = (bodyType: (typeof BODY_TYPE_OPTIONS)[number]): Page => ({
@@ -349,6 +357,82 @@ const attributesMaxPage: Page = {
   })),
 };
 
+/** Os 5 estados com dados de exemplo (o texto que a Evolução mostraria). */
+const CONDITIONS: readonly CharacterCondition[] = [
+  { id: 'calm' },
+  { id: 'rhythm', activeDays: 5, focus: 'both' },
+  { id: 'slack', idleDays: 6 },
+  { id: 'rusty', idleDays: 16 },
+  { id: 'resting' },
+];
+const inEveryCondition = (look: AvatarConfig, level: number): Item[] =>
+  CONDITIONS.map((condition) => ({
+    look,
+    strength: 0,
+    xp: { strength: 1500, intellect: level, discipline: level },
+    condition: condition.id,
+    caption: conditionText(condition).label,
+  }));
+
+/** Estados (Passo 14d): sem equipamento, nas duas silhuetas, com o simulador em cima. */
+const conditionsPage: Page = {
+  id: 'states',
+  title: 'Estados · sem equipamento',
+  perRow: 5,
+  items: [...inEveryCondition(DEFAULT_AVATAR, 0), ...inEveryCondition(LONG_HAIR_FEMALE, 0)],
+  extra: 'simulator',
+};
+const conditionsGearPage: Page = {
+  id: 'states-gear',
+  title: 'Estados · Intelecto e Disciplina em 1500 e 7000 (ferrugem e aura apagada)',
+  perRow: 5,
+  items: [
+    ...inEveryCondition(DEFAULT_AVATAR, 1500),
+    ...inEveryCondition(DEFAULT_AVATAR, 7000),
+    ...inEveryCondition(LONG_HAIR_FEMALE, 7000),
+  ],
+};
+/** Rostos que mudam a leitura da expressão: óculos, barba, olhos de ponto e amendoados. */
+const conditionPortraitsPage: Page = {
+  id: 'states-portraits',
+  title: 'Estados · retratos (e 64/32 px, como na Agenda)',
+  perRow: 5,
+  variant: 'portrait',
+  items: [
+    ...inEveryCondition(DEFAULT_AVATAR, 0),
+    ...inEveryCondition(
+      {
+        ...DEFAULT_AVATAR,
+        skinTone: pick(SKIN_TONES, 1),
+        parts: {
+          ...DEFAULT_AVATAR.parts,
+          hair: 'undercut',
+          facialHair: 'beard',
+          glasses: 'square',
+        },
+      },
+      7000,
+    ),
+    ...inEveryCondition(
+      {
+        ...LONG_HAIR_FEMALE,
+        skinTone: pick(SKIN_TONES, 9),
+        parts: { ...LONG_HAIR_FEMALE.parts, hair: 'afro', eyes: 'almond', face: 'round' },
+      },
+      500,
+    ),
+    ...inEveryCondition(
+      {
+        ...DEFAULT_AVATAR,
+        skinTone: pick(SKIN_TONES, 3),
+        parts: { ...DEFAULT_AVATAR.parts, eyes: 'dot', facialHair: 'goateeMustache' },
+      },
+      0,
+    ),
+  ],
+  extra: 'small',
+};
+
 /** Todas as páginas, na ordem de navegação. O id é o que vai no link (?page=). */
 export const GALLERY_PAGES: readonly Page[] = [
   ...BODY_TYPE_OPTIONS.map(bodyPage),
@@ -357,6 +441,9 @@ export const GALLERY_PAGES: readonly Page[] = [
   attributesPage,
   attributePortraitsPage,
   attributesMaxPage,
+  conditionsPage,
+  conditionsGearPage,
+  conditionPortraitsPage,
   {
     id: 'clothed',
     title: 'De roupa (camiseta e calça) · Força 3500',
@@ -426,8 +513,8 @@ export const GALLERY_PAGES: readonly Page[] = [
 
 /**
  * Galeria de desenvolvimento (Passo 14), uma página por vez: os tipos de corpo em cada estágio de
- * Força (só de roupa íntima, para ver o corpo), de roupa, os cabelos, barbas, roupas, paletas e os
- * retratos da Agenda. A página vem do link (?page=body-normal, hair-2...), então dá para abrir
+ * Força (só de roupa íntima, para ver o corpo), de roupa, os atributos, os estados (com o simulador,
+ * que vale no app inteiro), os cabelos, barbas, roupas, paletas e os retratos da Agenda. A página vem do link (?page=body-normal, hair-2...), então dá para abrir
  * qualquer uma direto, e as setas e os atalhos navegam entre elas. Só em desenvolvimento.
  */
 export function AvatarGallery({
@@ -486,6 +573,7 @@ export function AvatarGallery({
           );
         })}
       </View>
+      {page.extra === 'simulator' ? <ConditionSimulator /> : null}
       <Text style={styles.title}>{page.title}</Text>
       <View style={[styles.grid, { gap }]}>
         {page.items.map((item, itemIndex) => (
@@ -494,6 +582,7 @@ export function AvatarGallery({
               <CharacterAvatar
                 config={item.look}
                 xp={item.xp ?? xpOf(item.strength)}
+                condition={item.condition}
                 size={size}
                 variant={page.variant}
               />
@@ -507,6 +596,42 @@ export function AvatarGallery({
       {page.extra === 'palettes' ? <Palettes /> : null}
       {page.extra === 'small' ? <SmallPortraits items={page.items} /> : null}
     </ScrollView>
+  );
+}
+
+/**
+ * Força um estado no app inteiro (Agenda, Evolução e o PNG), só em memória: nada é gravado, e
+ * "Estado real" ou fechar o app desfaz.
+ */
+function ConditionSimulator() {
+  const simulated = useSimulatedCondition();
+  const choices: readonly (CharacterCondition | null)[] = [null, ...CONDITIONS];
+  return (
+    <View style={styles.simulator}>
+      <Text style={styles.title}>Simular estado no app</Text>
+      <View style={styles.chips}>
+        {choices.map((choice) => {
+          const selected = choice?.id === simulated?.id;
+          return (
+            <Pressable
+              key={choice?.id ?? 'real'}
+              onPress={() => simulateCondition(choice)}
+              style={[styles.simulatorChip, selected && styles.chipSelected]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+            >
+              <Text style={[styles.simulatorText, selected && styles.chipTextSelected]}>
+                {choice === null ? 'Estado real' : conditionText(choice).label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={styles.simulatorHint}>
+        Vale na Agenda e na Evolução até voltar para &quot;Estado real&quot; ou fechar o app. Nada é
+        gravado.
+      </Text>
+    </View>
   );
 }
 
@@ -544,6 +669,7 @@ function SmallPortraits({ items }: { readonly items: readonly Item[] }): ReactNo
                 <CharacterAvatar
                   config={item.look}
                   xp={item.xp ?? xpOf(item.strength)}
+                  condition={item.condition}
                   size={size}
                   variant="portrait"
                 />
@@ -621,6 +747,26 @@ const styles = StyleSheet.create({
   },
   chipTextSelected: {
     color: colors.background,
+  },
+  simulator: {
+    padding: spacing.md,
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  simulatorChip: {
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radius.sm,
+    backgroundColor: colors.background,
+  },
+  simulatorText: {
+    fontSize: 14,
+    color: colors.text,
+  },
+  simulatorHint: {
+    fontSize: 12,
+    color: colors.textMuted,
   },
   section: {
     gap: spacing.sm,

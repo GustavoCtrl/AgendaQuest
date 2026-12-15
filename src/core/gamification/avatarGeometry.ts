@@ -70,6 +70,8 @@ export interface BodyGeometry {
   readonly shoulderY: number;
   /** Quanto a cabeça desce em relação à postura neutra. */
   readonly headDrop: number;
+  /** Quanto a ponta do ombro (e o braço todo) cai além da linha dos ombros: só na postura curvada. */
+  readonly shoulderDroop: number;
   readonly neck: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   readonly torso: readonly Point[];
   readonly arm: Limb;
@@ -129,8 +131,14 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
   const cx = CENTER_X;
   const female = params.bust > 0;
   const slump = 0.5 - params.posture; // > 0 curvado, < 0 imponente
-  const shoulderY = 72 + slump * 4;
-  const headDrop = slump * 3;
+  // Curvado (Passo 14d), de 0 a 1: de frente, a cabeça afunda mais que os ombros (o pescoço
+  // encurta) e as pontas dos ombros escorrem, levando os braços junto.
+  const sag = Math.max(0, slump) * 2;
+  const shoulderY = 72 + slump * 4 + sag;
+  const headDrop = slump * 3 + sag * 4;
+  const droop = sag * 3.4;
+  /** Altura de onde o braço pende. */
+  const armTop = shoulderY + droop;
   const neckHalf = params.neck;
   const bellyOut = params.belly * 2.5;
   const waistSide = params.waist + bellyOut;
@@ -143,19 +151,19 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
   const shoulders: Point[] = female
     ? [
         [cx - neckHalf - 1, shoulderY - 6],
-        [cx - params.shoulder * 0.55, shoulderY - 3.4 + slump * 1.5],
-        [cx - params.shoulder * 0.9, shoulderY - 1.6],
-        [cx - params.shoulder - 0.2, shoulderY + 4],
+        [cx - params.shoulder * 0.55, shoulderY - 3.4 + slump * 1.5 + droop * 0.3],
+        [cx - params.shoulder * 0.9, armTop - 1.6],
+        [cx - params.shoulder - 0.2, armTop + 4],
       ]
     : [
         [cx - neckHalf - 1, shoulderY - 6],
-        [cx - params.shoulder * 0.55, shoulderY - 4.2 + slump * 1.5],
-        [cx - params.shoulder * 0.93, shoulderY - 2.6],
-        [cx - params.shoulder - 0.6, shoulderY + 3],
+        [cx - params.shoulder * 0.55, shoulderY - 4.2 + slump * 1.5 + droop * 0.3],
+        [cx - params.shoulder * 0.93, armTop - 2.6],
+        [cx - params.shoulder - 0.6, armTop + 3],
       ];
   const body: Point[] = female
     ? [
-        [cx - bustSide, shoulderY + 15],
+        [cx - bustSide, armTop + 15],
         [cx - params.chest * 0.94, shoulderY + 24],
         [cx - waistSide, waistY],
         [cx - (waistSide * 0.38 + params.hip * 0.62), 118],
@@ -163,7 +171,7 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
         [cx - params.hip + 0.8, HIP_Y + 9],
       ]
     : [
-        [cx - params.chest - 1, shoulderY + 13],
+        [cx - params.chest - 1, armTop + 13],
         [cx - (params.chest * 0.88 + waistSide * 0.12), shoulderY + 25],
         [cx - waistSide, waistY],
         [cx - (waistSide * 0.45 + params.hip * 0.55), 121],
@@ -187,10 +195,10 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
   const upper = params.upperArm;
   const fore = params.forearm;
   const jointX = cx - params.shoulder + upper * 0.55;
-  const jointY = shoulderY + 6;
-  const bicepY = shoulderY + 22;
-  const elbowY = shoulderY + 38;
-  const wristY = shoulderY + 68;
+  const jointY = armTop + 6;
+  const bicepY = armTop + 22;
+  const elbowY = armTop + 38;
+  const wristY = armTop + 68;
   const forearmY = elbowY + (wristY - elbowY) * 0.3;
   // Espessura que só afina do deltoide ao punho: sem bolha no bíceps nem cintura no cotovelo.
   const bicepHalf = upper * 0.88;
@@ -215,8 +223,8 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
   const arm: Limb = {
     outline: [
       // O alto do braço nasce dentro do ombro: a silhueta passa do ombro ao braço sem degrau.
-      [cx - params.shoulder + 0.8, shoulderY + 3],
-      [armAt(shoulderY + 11) - upper * 0.85 - 0.4, shoulderY + 11],
+      [cx - params.shoulder + 0.8, armTop + 3],
+      [armAt(armTop + 11) - upper * 0.85 - 0.4, armTop + 11],
       [armAt(bicepY) - bicepHalf, bicepY],
       [armAt(elbowY) - elbowHalf, elbowY],
       [armAt(forearmY) - forearmHalf, forearmY],
@@ -225,7 +233,7 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
       [armAt(forearmY) + forearmHalf * 0.92, forearmY],
       [armAt(elbowY) + elbowHalf * 0.92, elbowY],
       [armAt(bicepY) + bicepHalf * 0.92, bicepY],
-      [armAt(shoulderY + 10) + upper * 0.5, shoulderY + 10],
+      [armAt(armTop + 10) + upper * 0.5, armTop + 10],
     ],
     end: {
       cx: wristX,
@@ -260,12 +268,13 @@ export function bodyGeometry(params: BodyParams): BodyGeometry {
   return {
     shoulderY,
     headDrop,
+    shoulderDroop: droop,
     neck: { x: cx - neckHalf, y: shoulderY - 18, w: neckHalf * 2, h: 20 },
     torso: torsoOutline,
     arm,
-    armpitY: shoulderY + 12,
+    armpitY: armTop + 12,
     leg,
-    shortSleeveY: shoulderY + 24,
+    shortSleeveY: armTop + 24,
     shortsY: 168,
     chestY: shoulderY + 18,
     waistY,

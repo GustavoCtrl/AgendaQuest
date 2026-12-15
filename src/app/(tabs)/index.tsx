@@ -122,6 +122,7 @@ export default function AgendaScreen() {
                 progress={character.state.character.progress}
                 avatar={character.state.character.look}
                 xp={character.state.character.xp}
+                condition={character.state.character.condition.id}
                 onPress={() => router.navigate('/evolution')}
               />
             ) : null}

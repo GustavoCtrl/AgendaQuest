@@ -31,7 +31,12 @@ export function CharacterCard({
   return (
     <View style={styles.card}>
       <View style={styles.hero}>
-        <AvatarImage config={look} xp={xp} size={BAKED_FULL_HEIGHT} />
+        <AvatarImage
+          config={look}
+          xp={xp}
+          condition={character.condition.id}
+          size={BAKED_FULL_HEIGHT}
+        />
         <View style={styles.heroText}>
           <Text style={styles.level} accessibilityRole="header">
             Nível {progress.level}

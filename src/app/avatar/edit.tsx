@@ -28,8 +28,16 @@ export default function AvatarEditScreen() {
       </View>
     );
   }
-  const { avatar, xp, reading, heightCm } = state.character;
-  return <AvatarEditor initial={avatar} xp={xp} reading={reading} heightCm={heightCm} />;
+  const { avatar, xp, reading, heightCm, condition } = state.character;
+  return (
+    <AvatarEditor
+      initial={avatar}
+      xp={xp}
+      reading={reading}
+      heightCm={heightCm}
+      condition={condition.id}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

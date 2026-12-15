@@ -3,6 +3,7 @@ import { Image, PixelRatio } from 'react-native';
 
 import { avatarBakeJob } from '@/core/gamification/avatarBake';
 import { bakedAvatarUris } from '@/core/gamification/avatarImageFiles';
+import type { CharacterConditionId } from '@/core/gamification/characterCondition';
 import type { AttributeXp, AvatarConfig } from '@/core/gamification/types';
 
 import { useAvatarBaker } from './AvatarBakeProvider';
@@ -16,18 +17,20 @@ import { CharacterAvatar } from './CharacterAvatar';
 export function AvatarImage({
   config,
   xp,
+  condition,
   size,
   variant = 'full',
 }: {
   readonly config: AvatarConfig | null;
   readonly xp: AttributeXp;
+  readonly condition: CharacterConditionId;
   readonly size: number;
   readonly variant?: 'full' | 'portrait';
 }) {
   const baker = useAvatarBaker();
   const job = useMemo(
-    () => avatarBakeJob({ avatar: config, xp, pixelRatio: PixelRatio.get() }),
-    [config, xp],
+    () => avatarBakeJob({ avatar: config, xp, condition, pixelRatio: PixelRatio.get() }),
+    [config, xp, condition],
   );
   const latest = baker?.latest ?? null;
   // Checagem síncrona do arquivo, refeita quando a chave muda ou quando um bake termina.
@@ -49,7 +52,15 @@ export function AvatarImage({
 
   const uri = uris === null ? null : variant === 'portrait' ? uris.portrait : uris.full;
   if (uri === null || uri === broken) {
-    return <CharacterAvatar config={config} xp={xp} size={size} variant={variant} />;
+    return (
+      <CharacterAvatar
+        config={config}
+        xp={xp}
+        condition={condition}
+        size={size}
+        variant={variant}
+      />
+    );
   }
   return (
     <Image

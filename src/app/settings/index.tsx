@@ -216,7 +216,8 @@ function AvatarGallerySection() {
       <Text style={styles.sectionTitle}>Avatar (desenvolvimento)</Text>
       <View style={styles.card}>
         <Text style={styles.detail}>
-          Todos os tipos de corpo, biotipos, silhuetas, estágios de Força e peças lado a lado.
+          Todos os tipos de corpo, biotipos, silhuetas, estágios de Força, peças e estados lado a
+          lado, e o simulador de estado.
         </Text>
         <Pressable
           accessibilityRole="button"

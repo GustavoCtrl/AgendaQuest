@@ -10,6 +10,7 @@ import type { BodyReading, MeasuredBody } from './avatarMeasurements';
 import { measuredBodyType, resolveAvatarBody } from './avatarMeasurements';
 import type { CharacterCondition } from './characterCondition';
 import { readBodyReading, readCharacterCondition, readCharacterStats } from './characterRepository';
+import { useSimulatedCondition } from './simulatedCondition';
 import type { AttributeXp, AvatarConfig } from './types';
 import { createXpLedgerRepository, totalXp } from './xpLedgerRepository';
 import type { GainGroup } from './xpText';
@@ -109,5 +110,15 @@ export function useCharacter(options: { readonly recentGains?: number } = {}): {
     return () => subscription.remove();
   }, [deps, reload]);
 
-  return { state, reload };
+  // Só em desenvolvimento: estado forçado na galeria do avatar.
+  const simulated = useSimulatedCondition();
+  const shown = useMemo<CharacterState>(
+    () =>
+      simulated === null || state.status !== 'ready'
+        ? state
+        : { status: 'ready', character: { ...state.character, condition: simulated } },
+    [state, simulated],
+  );
+
+  return { state: shown, reload };
 }

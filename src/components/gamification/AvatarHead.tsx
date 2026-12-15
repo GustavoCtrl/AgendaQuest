@@ -1,24 +1,28 @@
 import { Circle, ClipPath, Defs, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 
 import { mix } from '@/core/gamification/avatarColors';
+import type { AvatarExpression } from '@/core/gamification/avatarExpression';
 import type { FaceBox } from '@/core/gamification/avatarGeometry';
 import type { AvatarConfig } from '@/core/gamification/types';
 
 import { BeardInFace, BeardOverFace, CHIN_BEARDS, Mustache } from './AvatarBeard';
 import { frontHairShapes, HairDetails, HairShapes, SHAVED_OPACITY } from './AvatarHair';
 import type { Ref } from './avatarStyle';
-import { INK, LINE, LINE_DARK, lineOf, SHADOW_TONE, shadowOf, WHITE } from './avatarStyle';
+import { INK, LINE, LINE_DARK, lineOf, round, SHADOW_TONE, shadowOf, WHITE } from './avatarStyle';
 
 /*
  * A cabeça do avatar: orelhas, rosto em 2 tons, barba (na cor dela, que pode ser diferente do
  * cabelo), nariz, boca, olhos, sobrancelhas, óculos e a frente do cabelo. A parte de trás do
- * cabelo é desenhada antes do corpo (HairBack).
+ * cabelo é desenhada antes do corpo (HairBack). A expressão (pálpebras, sobrancelhas, boca,
+ * olheiras) vem do estado do personagem (Passo 14d).
  */
 
 const EYE_WHITE = '#FBF8F3';
 const IRIS = '#6B4630';
 const MOUTH = '#5E2E2A';
 const BLUSH = '#E8806E';
+const TEETH = '#FBF8F3';
+const TONGUE = '#C9625A';
 
 /** Formato do rosto como elemento SVG (usado também para recortar barba e cabelo raspado). */
 function FaceShape({
@@ -53,12 +57,14 @@ function FaceShape({
 export function AvatarHead({
   avatar,
   face,
+  expression,
   id,
   ref_: ref,
   transform,
 }: {
   readonly avatar: AvatarConfig;
   readonly face: FaceBox;
+  readonly expression: AvatarExpression;
   readonly id: string;
   readonly ref_: Ref;
   readonly transform: string;
@@ -79,6 +85,9 @@ export function AvatarHead({
     cx: face.cx + 0.8,
     cy: face.cy + 2.2,
   });
+  const { brow } = expression;
+  const chinBeard = parts.facialHair !== null && CHIN_BEARDS.has(parts.facialHair);
+  const browY = (base: number, offset: number) => round(eyeY + base + offset);
   const shaved = parts.hair === null ? undefined : SHAVED_OPACITY[parts.hair];
 
   return (
@@ -128,7 +137,7 @@ export function AvatarHead({
           rx={3.4}
           ry={2.2}
           fill={BLUSH}
-          opacity={0.22}
+          opacity={expression.blush}
         />
       ))}
 
@@ -146,7 +155,14 @@ export function AvatarHead({
         <BeardInFace kind={parts.facialHair} face={face} color={beard} />
       </G>
       <FaceShape face={face} stroke={skinLine} />
-      <BeardOverFace kind={parts.facialHair} face={face} color={beard} skin={skin} id={id} />
+      <BeardOverFace
+        kind={parts.facialHair}
+        face={face}
+        color={beard}
+        skin={skin}
+        id={id}
+        mouthGap={!isLineMouth(expression.mouth)}
+      />
 
       {/* Nariz: um traço de sombra do lado direito. */}
       <Path
@@ -160,15 +176,15 @@ export function AvatarHead({
 
       <Mustache kind={parts.facialHair} face={face} color={beard} />
 
-      {/* Boca: sorriso fechado preenchido e a sombra do lábio de baixo. */}
-      <Path
-        d={`M${face.cx - 4.6} ${mouthY} Q${face.cx} ${mouthY + 4.8} ${face.cx + 4.6} ${mouthY} Q${face.cx} ${mouthY + 1.6} ${face.cx - 4.6} ${mouthY} Z`}
-        fill={MOUTH}
-        stroke={MOUTH}
-        strokeWidth={0.9}
-        strokeLinejoin="round"
+      <Mouth
+        kind={expression.mouth}
+        cx={face.cx}
+        y={mouthY}
+        id={id}
+        lips={chinBeard ? skin : null}
       />
-      {parts.facialHair === null || !CHIN_BEARDS.has(parts.facialHair) ? (
+      {/* Sombra do lábio de baixo: só na boca fechada e relaxada (a barba do queixo a cobre). */}
+      {(expression.mouth === 'smile' || expression.mouth === 'rest') && !chinBeard ? (
         <Path
           d={`M${face.cx - 2} ${mouthY + 4.4} Q${face.cx} ${mouthY + 5.4} ${face.cx + 2} ${mouthY + 4.4}`}
           stroke={skinLine}
@@ -179,11 +195,19 @@ export function AvatarHead({
         />
       ) : null}
 
-      <Eyes kind={parts.eyes ?? 'round'} cx={face.cx} y={eyeY} id={id} />
+      <Eyes
+        kind={parts.eyes ?? 'round'}
+        cx={face.cx}
+        y={eyeY}
+        id={id}
+        skin={skin}
+        lid={expression.lid}
+        bags={expression.eyeBags}
+      />
       {[-1, 1].map((side) => (
         <Path
           key={side}
-          d={`M${face.cx + side * 4.4} ${eyeY - 7.4} Q${face.cx + side * 8.2} ${eyeY - 10.4} ${face.cx + side * 12.2} ${eyeY - 7.4} Q${face.cx + side * 8.2} ${eyeY - 8.8} ${face.cx + side * 4.6} ${eyeY - 5.9} Z`}
+          d={`M${face.cx + side * 4.4} ${browY(-7.4, brow.inner)} Q${face.cx + side * 8.2} ${browY(-10.4, brow.arch)} ${face.cx + side * 12.2} ${browY(-7.4, brow.outer)} Q${face.cx + side * 8.2} ${browY(-8.8, brow.arch)} ${face.cx + side * 4.6} ${browY(-5.9, brow.inner)} Z`}
           fill={mix(hair, LINE_DARK, 0.3)}
           stroke={mix(hair, LINE_DARK, 0.3)}
           strokeWidth={0.5}
@@ -199,26 +223,148 @@ export function AvatarHead({
   );
 }
 
+/**
+ * As bocas sérias ou dormindo são um traço só: meia largura, altura das pontas e do meio da curva.
+ */
+const LINE_MOUTHS = {
+  flat: [4, 1.6, 1.2],
+  frown: [4.4, 2.9, -1.5],
+  rest: [3.4, 0.8, 4],
+} as const;
+
+const isLineMouth = (kind: AvatarExpression['mouth']): kind is keyof typeof LINE_MOUTHS =>
+  kind in LINE_MOUTHS;
+
+/** A boca de cada expressão, centrada em (cx, y). */
+function Mouth({
+  kind,
+  cx,
+  y,
+  id,
+  lips,
+}: {
+  readonly kind: AvatarExpression['mouth'];
+  readonly cx: number;
+  readonly y: number;
+  readonly id: string;
+  /** Cor da pele em volta do traço da boca, para ela aparecer dentro da barba. */
+  readonly lips: string | null;
+}) {
+  if (kind === 'smile') {
+    // Sorriso fechado preenchido.
+    return (
+      <Path
+        d={`M${cx - 4.6} ${y} Q${cx} ${y + 4.8} ${cx + 4.6} ${y} Q${cx} ${y + 1.6} ${cx - 4.6} ${y} Z`}
+        fill={MOUTH}
+        stroke={MOUTH}
+        strokeWidth={0.9}
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (kind === 'open') {
+    // Sorriso aberto: dentes em cima e a língua embaixo, recortados pela boca.
+    const shape = `M${cx - 6} ${y - 0.8} Q${cx} ${y + 0.8} ${cx + 6} ${y - 0.8} C${cx + 5.4} ${y + 4.4} ${cx + 2.8} ${y + 6} ${cx} ${y + 6} C${cx - 2.8} ${y + 6} ${cx - 5.4} ${y + 4.4} ${cx - 6} ${y - 0.8} Z`;
+    return (
+      <G>
+        <Defs>
+          <ClipPath id={`${id}mouth`}>
+            <Path d={shape} />
+          </ClipPath>
+        </Defs>
+        <Path d={shape} fill={MOUTH} />
+        <G clipPath={`url(#${id}mouth)`}>
+          <Ellipse cx={cx} cy={y + 6.4} rx={3.4} ry={2.4} fill={TONGUE} />
+          <Path
+            d={`M${cx - 6} ${y - 1.5} H${cx + 6} V${y + 1.1} Q${cx} ${y + 2.8} ${cx - 6} ${y + 1.1} Z`}
+            fill={TEETH}
+          />
+        </G>
+        <Path d={shape} fill="none" stroke={MOUTH} strokeWidth={1} strokeLinejoin="round" />
+      </G>
+    );
+  }
+  const [half, ends, middle] = LINE_MOUTHS[kind];
+  const line = {
+    d: `M${cx - half} ${y + ends} Q${cx} ${y + middle} ${cx + half} ${y + ends}`,
+    fill: 'none',
+    strokeLinecap: 'round',
+  } as const;
+  return (
+    <>
+      {lips !== null ? <Path {...line} stroke={lips} strokeWidth={3.8} /> : null}
+      <Path {...line} stroke={mix(MOUTH, INK, 0.5)} strokeWidth={1.5} />
+    </>
+  );
+}
+
 function Eyes({
   kind,
   cx,
   y,
   id,
+  skin,
+  lid: covered,
+  bags,
 }: {
   readonly kind: string;
   readonly cx: number;
   readonly y: number;
   readonly id: string;
+  readonly skin: string;
+  /** 0 aberto, 1 fechado. */
+  readonly lid: number;
+  readonly bags: boolean;
 }) {
   return (
     <>
       {[-8, 8].map((dx) => {
         const ex = cx + dx;
+        // Olheira: um arco de sombra logo abaixo do olho.
+        const bag = bags ? (
+          <Path
+            d={`M${ex - 3} ${y + 4.6} Q${ex + 0.2} ${y + 7} ${ex + 3.4} ${y + 4.4}`}
+            fill="none"
+            stroke={shadowOf(skin, 0.5)}
+            strokeWidth={1.1}
+            strokeLinecap="round"
+          />
+        ) : null;
+        if (covered >= 1) {
+          return (
+            <G key={dx}>
+              <Path
+                d={`M${ex - 3.6} ${y} Q${ex} ${y + 3.8} ${ex + 3.6} ${y}`}
+                fill="none"
+                stroke={INK}
+                strokeWidth={1.4}
+                strokeLinecap="round"
+              />
+              {bag}
+            </G>
+          );
+        }
         if (kind === 'dot') {
           return (
             <G key={dx}>
-              <Ellipse cx={ex} cy={y} rx={2} ry={2.5} fill={INK} />
-              <Circle cx={ex - 0.6} cy={y - 0.9} r={0.65} fill={WHITE} />
+              {covered > 0 ? (
+                <>
+                  <Path d={`M${ex - 2} ${y} A2 2.5 0 0 0 ${ex + 2} ${y} Z`} fill={INK} />
+                  <Path
+                    d={`M${ex - 3} ${y - 0.1} H${ex + 3}`}
+                    fill="none"
+                    stroke={INK}
+                    strokeWidth={1.2}
+                    strokeLinecap="round"
+                  />
+                </>
+              ) : (
+                <>
+                  <Ellipse cx={ex} cy={y} rx={2} ry={2.5} fill={INK} />
+                  <Circle cx={ex - 0.6} cy={y - 0.9} r={0.65} fill={WHITE} />
+                </>
+              )}
+              {bag}
             </G>
           );
         }
@@ -233,6 +379,11 @@ function Eyes({
           : `M${ex - w - 0.3} ${y - 0.3} Q${ex} ${y - h - 1.7} ${ex + w + 0.3} ${y - 0.3}`;
         const eyeId = `${id}eye${dx < 0 ? 'L' : 'R'}`;
         const irisR = almond ? 2.2 : 2.5;
+        // Pálpebra caída: do alto do olho até `cut`.
+        const eyeTop = y - (almond ? h * 0.75 : h);
+        const eyeBottom = y + (almond ? h * 0.55 : h);
+        // O amendoado já é estreito: cobre menos, senão a íris some.
+        const cut = round(eyeTop + (eyeBottom - eyeTop) * covered * (almond ? 0.55 : 1));
         return (
           <G key={dx}>
             <Defs>
@@ -254,8 +405,31 @@ function Eyes({
               <Circle cx={ex + 0.3} cy={y + 0.3} r={irisR * 0.48} fill={INK} />
               <Circle cx={ex - 0.6} cy={y - 0.8} r={0.8} fill={WHITE} />
               <Circle cx={ex + 1.2} cy={y + 1.3} r={0.38} fill={WHITE} opacity={0.85} />
+              {covered > 0 ? (
+                <Path
+                  d={`M${ex - w - 1} ${eyeTop - 2} H${ex + w + 1} V${cut} Q${ex} ${cut + 0.9} ${ex - w - 1} ${cut} Z`}
+                  fill={shadowOf(skin, 0.16)}
+                />
+              ) : null}
             </G>
-            <Path d={lid} stroke={INK} strokeWidth={1.3} strokeLinecap="round" fill="none" />
+            {/* Aberto: o traço dos cílios em cima. Caída: ele desce, e em cima fica só a dobra. */}
+            <Path
+              d={lid}
+              stroke={covered > 0 ? lineOf(skin) : INK}
+              strokeWidth={covered > 0 ? 0.8 : 1.3}
+              strokeLinecap="round"
+              fill="none"
+            />
+            {covered > 0 ? (
+              <Path
+                d={`M${ex - w - 0.2} ${cut} Q${ex} ${cut + 0.9} ${ex + w + 0.2} ${cut}`}
+                stroke={INK}
+                strokeWidth={1.3}
+                strokeLinecap="round"
+                fill="none"
+              />
+            ) : null}
+            {bag}
           </G>
         );
       })}

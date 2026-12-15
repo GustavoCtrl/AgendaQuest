@@ -207,12 +207,15 @@ export function BeardOverFace({
   color,
   skin,
   id,
+  mouthGap,
 }: {
   readonly kind: string | null;
   readonly face: FaceBox;
   readonly color: string;
   readonly skin: string;
   readonly id: string;
+  /** Abre o vão da boca nas barbas cheias (a boca num traço só traz a própria pele em volta). */
+  readonly mouthGap: boolean;
 }) {
   if (kind === null) return null;
   const pieces = beardPieces(kind, face);
@@ -267,9 +270,12 @@ export function BeardOverFace({
               opacity={0.45}
             />
           ))}
-          {/* A boca aparece por um vão na barba. */}
-          <Ellipse cx={face.cx} cy={mouthY + 1} rx={5.6} ry={3.2} fill={shadowOf(color, 0.6)} />
-          <Ellipse cx={face.cx} cy={mouthY + 0.6} rx={5} ry={2.7} fill={skin} />
+          {mouthGap ? (
+            <>
+              <Ellipse cx={face.cx} cy={mouthY + 1} rx={5.6} ry={3.2} fill={shadowOf(color, 0.6)} />
+              <Ellipse cx={face.cx} cy={mouthY + 0.6} rx={5} ry={2.7} fill={skin} />
+            </>
+          ) : null}
         </>
       ) : null}
     </G>

@@ -11,7 +11,7 @@ import { ATTRIBUTE_TIER_XP, attributeProgress } from '@/core/gamification/avatar
 import type { AvatarConfig } from '@/core/gamification/types';
 
 const NO_XP = { strength: 0, intellect: 0, discipline: 0 };
-const input = { avatar: DEFAULT_AVATAR, xp: NO_XP, pixelRatio: 3 };
+const input = { avatar: DEFAULT_AVATAR, xp: NO_XP, condition: 'calm' as const, pixelRatio: 3 };
 const withXp = (xp: Partial<typeof NO_XP>) => ({ ...input, xp: { ...NO_XP, ...xp } });
 
 describe('avatar bake key', () => {
@@ -66,6 +66,13 @@ describe('avatar bake key', () => {
     expect(xp.strength).toBeLessThanOrEqual(610);
     expect(xp.intellect).toBe(3500);
     expect(xp.discipline).toBeLessThanOrEqual(6999);
+  });
+
+  it('has one image per character condition', () => {
+    const ids = ['calm', 'rhythm', 'slack', 'rusty', 'resting'] as const;
+    const jobs = ids.map((condition) => avatarBakeJob({ ...input, condition }));
+    expect(new Set(jobs.map((job) => job.key)).size).toBe(ids.length);
+    expect(jobs.map((job) => job.condition)).toEqual(ids);
   });
 
   it('draws the default avatar when it was never customized', () => {
